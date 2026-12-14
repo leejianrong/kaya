@@ -32,6 +32,7 @@ over ordinary objects, and only the route modules know FastAPI's routing machine
   gated on kaya's own **cookie-session** identity (``app/identity/``) rather than the pandan
   bearer every other route here still resolves through. See its module docstring for why.
 - ``preferences.py`` — KAN-1815: ``/preferences``, per-account settings (format on save).
+- ``workspaces.py`` — KAY-175: ``/workspaces`` CRUD and ``/members`` (ADR 0017).
 - ``pandan_link.py`` — ADR 0012's amendment (KAN-1741): ``/pandan-link``, connecting a kaya account
   to a pandan PAT so ``embeds.py``'s board preview has something of pandan's own to forward, now
   that the caller's own kaya-side bearer no longer is one. Gated on ``get_principal``, same as
@@ -51,6 +52,7 @@ from app.api.pandan_link import router as pandan_link_router
 from app.api.preferences import router as preferences_router
 from app.api.refs import NoteRef, invalid_note_ref, parse_note_ref, resolve_note
 from app.api.tokens import router as tokens_router
+from app.api.workspaces import router as workspaces_router
 
 __all__ = [
     "NoteRef",
@@ -65,6 +67,7 @@ __all__ = [
     "pandan_link_router",
     "parse_note_ref",
     "preferences_router",
+    "workspaces_router",
     "resolve_note",
     "router",
     "tokens_router",
