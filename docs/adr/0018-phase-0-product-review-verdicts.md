@@ -1,6 +1,6 @@
 # ADR 0018 — Phase 0 product review: what Kaya keeps, simplifies, defers and cuts
 
-- **Status:** Proposed (Jian to accept; KAY-192)
+- **Status:** Accepted (Jian, 2026-12-24; KAY-192)
 - **Date:** 2026-12-23
 - **Deciders:** Jian
 - **Context source:** the Phase 0 review in Kaya note `reviews/phase-0-kaya` (NOTE-61; KAY-190 inventory,
