@@ -85,6 +85,7 @@ from kaya_cli.parsing import (
     BODY_FILE_FLAG,
     BODY_FLAG,
     CHECK_FLAG,
+    EMAIL_FLAG,
     NO_TEXT_LIMIT,
     OUT_FLAG,
     PATH_FLAG,
@@ -92,6 +93,7 @@ from kaya_cli.parsing import (
     QUERY_FLAG,
     TITLE_FLAG,
     TOKEN_FLAG,
+    USER_ID_FLAG,
     WORKSPACE_FLAG,
     ParserExit,
     StructuredParser,
@@ -123,7 +125,9 @@ EPILOGUE = (
     "`context uninstall`, `context status`, `context print [--hook]`. `note list --q TERM`\n"
     "searches title and body; `--fields a,b,c` selects columns on a list, and prose is cut to\n"
     "KAYA_MAX_TEXT_CHARS (default 500) unless `--full`. A note is addressed as NOTE-12, note-12\n"
-    "or 12, never by its path. See docs/SLICES.md and docs/roadmap/BREADBOARD.md."
+    "or 12, never by its path. Workspaces (ADR 0017): `workspaces`,\n"
+    "`workspace-get|create|delete`, `members <id>`, `member-add|member-role|member-remove`.\n"
+    "See docs/SLICES.md and docs/roadmap/BREADBOARD.md."
 )
 
 NOTE_HELP = "create, read, change and delete the notes you own"
@@ -245,6 +249,7 @@ def build_parser() -> StructuredParser:
 
     _add_link_verbs(commands, flags)
     _add_corpus_export_import_verbs(commands, flags)
+    _add_workspace_verbs(commands, flags)
 
     return parser
 
@@ -475,6 +480,90 @@ def _add_link_verbs(commands, flags: argparse.ArgumentParser) -> None:
         ),
     )
     backlinks.add_argument("ref", help=REF_HELP)
+
+
+ROLE_CHOICES = ("viewer", "editor", "owner")
+"""ADR 0017's three roles, for `--help` and an early usage error. The API owns the rule
+(`VALID_ROLES`); this is only the spelling argparse needs to list them."""
+
+WORKSPACE_ID_HELP = "the workspace's numeric id (it has no ref); see `workspaces`"
+USER_ID_HELP = "the member's account id (a uuid), as `members` prints it"
+
+
+def _add_workspace_verbs(commands, flags: argparse.ArgumentParser) -> None:
+    """KAY-175's workspace and member verbs: flat top-level words, see `verbs.WORKSPACES`."""
+    commands.add_parser(
+        verbs.WORKSPACES,
+        parents=[flags],
+        help="list the workspaces you belong to, with your role in each",
+        description="List your workspaces (ADR 0017). `role` is yours: viewer, editor or owner.",
+    )
+
+    get = commands.add_parser(
+        verbs.WORKSPACE_GET,
+        parents=[flags],
+        help="show one workspace",
+        description="Show one workspace you belong to. A workspace you are not in is a 404.",
+    )
+    get.add_argument("workspace_id", type=int, metavar="ID", help=WORKSPACE_ID_HELP)
+
+    create = commands.add_parser(
+        verbs.WORKSPACE_CREATE,
+        parents=[flags],
+        help="create a workspace; you become its owner",
+        description="Create a workspace. You are its first owner.",
+    )
+    create.add_argument("name", help="the workspace's name")
+
+    delete = commands.add_parser(
+        verbs.WORKSPACE_DELETE,
+        parents=[flags],
+        help="delete an empty workspace (owner only)",
+        description="Delete a workspace. A 409 if it still holds notes; move or delete them first.",
+    )
+    delete.add_argument("workspace_id", type=int, metavar="ID", help=WORKSPACE_ID_HELP)
+
+    members = commands.add_parser(
+        verbs.MEMBERS,
+        parents=[flags],
+        help="list a workspace's members and their roles",
+        description="List the members of a workspace you belong to.",
+    )
+    members.add_argument("workspace_id", type=int, metavar="ID", help=WORKSPACE_ID_HELP)
+
+    add = commands.add_parser(
+        verbs.MEMBER_ADD,
+        parents=[flags],
+        help="add a member by email or account id (owner only)",
+        description="Add an existing kaya account to a workspace. Give --email or --user-id.",
+    )
+    add.add_argument("workspace_id", type=int, metavar="ID", help=WORKSPACE_ID_HELP)
+    add.add_argument("role", choices=ROLE_CHOICES, help="their role")
+    who = add.add_mutually_exclusive_group(required=True)
+    who.add_argument(EMAIL_FLAG, default=None, help="the account's email")
+    who.add_argument(USER_ID_FLAG, default=None, help=USER_ID_HELP)
+
+    role = commands.add_parser(
+        verbs.MEMBER_ROLE,
+        parents=[flags],
+        help="change a member's role (owner only)",
+        description="Change a member's role. A 409 if it would leave the workspace with no owner.",
+    )
+    role.add_argument("workspace_id", type=int, metavar="ID", help=WORKSPACE_ID_HELP)
+    role.add_argument("user_id", metavar="USER", help=USER_ID_HELP)
+    role.add_argument("role", choices=ROLE_CHOICES, help="their new role")
+
+    remove = commands.add_parser(
+        verbs.MEMBER_REMOVE,
+        parents=[flags],
+        help="remove a member; removing yourself is how you leave",
+        description=(
+            "Remove a member (owner only), or yourself with your own account id to leave. A 409 "
+            "if it would leave the workspace with no owner."
+        ),
+    )
+    remove.add_argument("workspace_id", type=int, metavar="ID", help=WORKSPACE_ID_HELP)
+    remove.add_argument("user_id", metavar="USER", help=USER_ID_HELP)
 
 
 def _add_corpus_export_import_verbs(commands, flags: argparse.ArgumentParser) -> None:

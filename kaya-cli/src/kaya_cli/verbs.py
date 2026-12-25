@@ -167,6 +167,21 @@ answer rather than a sentinel — the same ``None`` ``build_parser``'s ``set_def
 bare `kaya`, and the reason both dispatch through one lookup with no branch.
 """
 
+WORKSPACES = "workspaces"
+WORKSPACE_GET = "workspace-get"
+WORKSPACE_CREATE = "workspace-create"
+WORKSPACE_DELETE = "workspace-delete"
+MEMBERS = "members"
+MEMBER_ADD = "member-add"
+MEMBER_ROLE = "member-role"
+MEMBER_REMOVE = "member-remove"
+"""KAY-175's workspace verbs (ADR 0017): **flat top-level words, not a `workspace` group**, for
+`export-all`'s reason. `mcp/tests/test_cli_parity.py` keys subparsers on the bare word alone, and
+`workspace list/get/create/delete` and `member add/remove` would repeat `list`, `get`, `create` and
+`delete`, which `note` owns. A workspace is addressed by its numeric id (it has no ref), a member by
+the account's uuid. There is no `member-leave`: it needs the caller's own account id and the API
+has no endpoint that says who the caller is; `member-remove` on your own id is the leave."""
+
 CONFIG = "config"
 SET = "set"
 SHOW = "show"
@@ -327,6 +342,38 @@ def _backlinks(client: KayaClient, args: Namespace) -> Payload:
     return client.backlinks(args.ref)
 
 
+def _workspaces(client: KayaClient, _args: Namespace) -> Payload:
+    return client.list_workspaces()
+
+
+def _workspace_get(client: KayaClient, args: Namespace) -> Payload:
+    return client.get_workspace(args.workspace_id)
+
+
+def _workspace_create(client: KayaClient, args: Namespace) -> Payload:
+    return client.create_workspace(args.name)
+
+
+def _workspace_delete(client: KayaClient, args: Namespace) -> Payload:
+    return client.delete_workspace(args.workspace_id)
+
+
+def _members(client: KayaClient, args: Namespace) -> Payload:
+    return client.list_members(args.workspace_id)
+
+
+def _member_add(client: KayaClient, args: Namespace) -> Payload:
+    return client.add_member(args.workspace_id, args.role, email=args.email, user_id=args.user_id)
+
+
+def _member_role(client: KayaClient, args: Namespace) -> Payload:
+    return client.set_member_role(args.workspace_id, args.user_id, args.role)
+
+
+def _member_remove(client: KayaClient, args: Namespace) -> Payload:
+    return client.remove_member(args.workspace_id, args.user_id)
+
+
 # ----------------------------------------------------------------------------- config
 
 
@@ -428,6 +475,14 @@ VERBS: Mapping[tuple[str | None, str | None], Verb] = {
     (BACKLINKS, None): _backlinks,
     (EXPORT_ALL, None): _export_all,
     (IMPORT_ALL, None): _import_all,
+    (WORKSPACES, None): _workspaces,
+    (WORKSPACE_GET, None): _workspace_get,
+    (WORKSPACE_CREATE, None): _workspace_create,
+    (WORKSPACE_DELETE, None): _workspace_delete,
+    (MEMBERS, None): _members,
+    (MEMBER_ADD, None): _member_add,
+    (MEMBER_ROLE, None): _member_role,
+    (MEMBER_REMOVE, None): _member_remove,
     (CONTEXT, PRINT): context.cmd_print,
 }
 """``(command, subcommand)`` → the client method that answers it, for the verbs that need a session.

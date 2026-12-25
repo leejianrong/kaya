@@ -253,6 +253,20 @@ CONTENT_FIELDS = (TITLE_FIELD, BODY_FIELD, PATH_FIELD)
 
 WORKSPACE_ID_FIELD = "workspace_id"
 
+WORKSPACES_PATH = "/api/v1/workspaces"
+WORKSPACE_NOUN = "workspace"
+WORKSPACE_ENVELOPE = "workspaces"
+WORKSPACE_COLUMNS = ("id", "name", "role", "created_at", "updated_at")
+"""KAY-175: a workspace has no ref (ADR 0017), so ``id`` is its identity and leads the row. ``role``
+is the *caller's* own role in it. Every field is short and bounded, so there are no prose fields."""
+MEMBER_NOUN = "member"
+MEMBER_ENVELOPE = "members"
+MEMBER_COLUMNS = ("user_id", "email", "role", "created_at")
+MEMBER_SEGMENT = "/members"
+REMOVED_KEY = "removed"
+"""What a `204` from the member route renders as, one record like ``delete_note``'s: a script reads
+``.removed`` and a person sees a confirmation rather than silence."""
+
 FORMAT_FIELD = "format"
 """KAN-1816 (contract of KAN-1814): the optional boolean on `PATCH /notes/{ref}`. True makes the
 server format the body (the supplied one, else the stored one) and save once, under the same
@@ -921,6 +935,121 @@ class KayaClient:
             record=record,
             columns=NOTE_COLUMNS,
             prose_fields=NOTE_PROSE_FIELDS,
+        )
+
+    # ------------------------------------------------------------ workspaces (KAY-175, ADR 0017)
+
+    def list_workspaces(self) -> Payload:
+        """``GET /api/v1/workspaces``: the workspaces the caller belongs to, each with their role.
+
+        The route answers a bare JSON array rather than an envelope, so the records are the body.
+        """
+        return self._workspaces(self._request("GET", WORKSPACES_PATH))
+
+    def get_workspace(self, workspace_id: int) -> Payload:
+        """``GET /api/v1/workspaces/{id}``. A non-member gets the API's `404`, not a `403`."""
+        return self._workspace(self._request("GET", self._workspace_path(workspace_id)))
+
+    def create_workspace(self, name: str) -> Payload:
+        """``POST /api/v1/workspaces``: the caller becomes its first ``owner``."""
+        return self._workspace(self._request("POST", WORKSPACES_PATH, {"name": name}))
+
+    def delete_workspace(self, workspace_id: int) -> Payload:
+        """``DELETE /api/v1/workspaces/{id}``: `409` while it still holds notes."""
+        self._request("DELETE", self._workspace_path(workspace_id))
+        return Payload.entity(
+            noun=WORKSPACE_NOUN,
+            envelope_key=WORKSPACE_ENVELOPE,
+            record={"id": workspace_id, DELETED_KEY: True},
+            columns=("id", DELETED_KEY),
+        )
+
+    def list_members(self, workspace_id: int) -> Payload:
+        """``GET /api/v1/workspaces/{id}/members``."""
+        return self._members(self._request("GET", self._members_path(workspace_id)))
+
+    def add_member(
+        self,
+        workspace_id: int,
+        role: str,
+        *,
+        email: str | None = None,
+        user_id: str | None = None,
+    ) -> Payload:
+        """``POST .../members``. Exactly one of ``email`` and ``user_id``, as the API demands.
+
+        Refused here as a ``UsageError`` rather than sent, because the API's own `422` for "both or
+        neither" is the same answer a round trip later; the role is the API's to validate.
+        """
+        if (email is None) == (user_id is None):
+            raise UsageError("give exactly one of an email and a user id", arg="email")
+        who = {"email": email} if email is not None else {"user_id": user_id}
+        return self._member(
+            self._request("POST", self._members_path(workspace_id), {**who, "role": role})
+        )
+
+    def set_member_role(self, workspace_id: int, user_id: str, role: str) -> Payload:
+        """``PATCH .../members/{user}``: `409` if it would demote the last owner."""
+        return self._member(
+            self._request("PATCH", self._member_path(workspace_id, user_id), {"role": role})
+        )
+
+    def remove_member(self, workspace_id: int, user_id: str) -> Payload:
+        """``DELETE .../members/{user}``. Anyone may remove themselves (leave); another member needs
+        the owner role. There is no separate ``leave`` here: the client cannot name "me", because
+        the API has no endpoint that says who the caller is (a follow-up on KAY-175)."""
+        self._request("DELETE", self._member_path(workspace_id, user_id))
+        return Payload.entity(
+            noun=MEMBER_NOUN,
+            envelope_key=MEMBER_ENVELOPE,
+            record={"workspace_id": workspace_id, "user_id": user_id, REMOVED_KEY: True},
+            columns=("workspace_id", "user_id", REMOVED_KEY),
+        )
+
+    @staticmethod
+    def _workspace_path(workspace_id: int) -> str:
+        return f"{WORKSPACES_PATH}/{quote(str(workspace_id), safe='')}"
+
+    def _members_path(self, workspace_id: int) -> str:
+        return f"{self._workspace_path(workspace_id)}{MEMBER_SEGMENT}"
+
+    def _member_path(self, workspace_id: int, user_id: str) -> str:
+        return f"{self._members_path(workspace_id)}/{quote(user_id, safe='')}"
+
+    @staticmethod
+    def _workspaces(records: Any) -> Payload:
+        return Payload.collection(
+            noun=WORKSPACE_NOUN,
+            envelope_key=WORKSPACE_ENVELOPE,
+            records=records,
+            columns=WORKSPACE_COLUMNS[:3],
+        )
+
+    @staticmethod
+    def _workspace(record: Any) -> Payload:
+        return Payload.entity(
+            noun=WORKSPACE_NOUN,
+            envelope_key=WORKSPACE_ENVELOPE,
+            record=record,
+            columns=WORKSPACE_COLUMNS,
+        )
+
+    @staticmethod
+    def _members(records: Any) -> Payload:
+        return Payload.collection(
+            noun=MEMBER_NOUN,
+            envelope_key=MEMBER_ENVELOPE,
+            records=records,
+            columns=MEMBER_COLUMNS[:3],
+        )
+
+    @staticmethod
+    def _member(record: Any) -> Payload:
+        return Payload.entity(
+            noun=MEMBER_NOUN,
+            envelope_key=MEMBER_ENVELOPE,
+            record=record,
+            columns=MEMBER_COLUMNS,
         )
 
     # ------------------------------------------------------------ note plumbing
