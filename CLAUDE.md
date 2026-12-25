@@ -19,7 +19,7 @@ onward, `docs/PLAN.md` §Beyond the MVP, shaped in
 export/import, version history, attachments, a Fly.io deploy, a Settings page with format-on-save,
 standalone identity (EPIC-283), device-flow login and a hosted remote MCP endpoint (EPIC-284; its docs pass, KAN-1745 with KAN-1825, shipped), and a mobile-first shell with a Read/Edit/Split mode switch (EPIC-305). Also shipped: rate limiting, short-lived access tokens with rotating refresh tokens (ADR 0016) and the
 workspace data model with its access ladder (ADR 0017, EPIC-326, KAY-174). Open: the workspace
-CLI/MCP/SPA surface (KAY-175: the REST routes in `app/api/workspaces.py` exist; client, CLI, MCP and SPA do not yet), brand and landing page (EPIC-306), and Fly DNS/TLS (needs-human).
+CLI/MCP/SPA surface (KAY-175: the REST routes in `app/api/workspaces.py`, `kaya-client` and the CLI verbs exist; MCP and SPA do not yet), brand and landing page (EPIC-306), and Fly DNS/TLS (needs-human).
 Pandan board 18 ("kaya - Notes") is the source of truth for what is in flight; read it before
 trusting this paragraph.
 **The published binary lags `main`**: check `gh release list --repo leejianrong/kaya` and each

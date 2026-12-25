@@ -131,6 +131,8 @@ CHECK_FLAG = "--check"
 WORKSPACE_FLAG = "--workspace"
 """ADR 0017. `note create` alone, matching `kaya-client`'s own `create_note`-only field. It replaced
 ADR 0011's `--team`."""
+EMAIL_FLAG = "--email"
+USER_ID_FLAG = "--user-id"
 API_URL_FLAG = "--api-url"
 TOKEN_FLAG = "--token"
 QUERY_FLAG = "--q"
