@@ -31,7 +31,7 @@ needs no bearer and no upstream client, just a scoped read over ``note_version``
 (``app/note_versions.py``), so it is the plain wiring this module's docstring describes rather than
 the exception ``links.py`` is.
 
-Deliberately absent: paging of any shape.
+``GET /notes`` is keyset-paged since KAY-140 (``app/api/paging.py``).
 """
 
 import uuid
@@ -43,6 +43,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.concurrency import enforce_precondition
+from app.api.paging import (
+    DEFAULT_LIMIT,
+    PageCursor,
+    PageLimit,
+    after_key,
+    decode_cursor,
+    encode_cursor,
+)
 from app.api.refs import NoteFromRef, WritableNoteFromRef
 from app.api.schemas import (
     FolderMove,
@@ -65,6 +73,7 @@ from app.auth import (
     notes_matching,
     notes_visible_to,
     notes_with_paths,
+    search_rank,
     workspace_role_of,
 )
 from app.db import get_session
@@ -155,6 +164,9 @@ def list_notes(
     principal: CurrentPrincipal,
     session: DbSession,
     term: SearchTerm,
+    response: Response,
+    limit: PageLimit = DEFAULT_LIMIT,
+    cursor: PageCursor = None,
 ) -> NoteList:
     """Every note the caller may read, newest first — or, with ``?q=``, the ones that match it.
 
@@ -185,16 +197,34 @@ def list_notes(
     means when it is empty is decided in ``app/api/search.py`` and has already happened by the time
     this function runs.
 
-    No paging parameter: no card has asked for one, and ``next_cursor`` is additive to this envelope
-    when one does. It is deliberately not added *with* search either — a `limit` would need a
-    documented interaction with ranking, and that is a second undiscussed contract.
+    **Paged (KAY-140), keyset not offset.** ``limit`` (default 50, max 200) bounds the page and
+    ``next_cursor`` (also the ``X-Next-Cursor`` header, as pandan's) is ``null`` on the last one.
+    The cursor carries ``q`` and the order's last ``(key, id)``; see ``app/api/paging.py``. One more
+    row than asked is fetched to know whether a next page exists, so no ``COUNT`` runs.
     """
+    rank = None if term is None else search_rank(term)
     statement = (
         notes_visible_to(principal).order_by(Note.updated_at.desc(), Note.id.desc())
         if term is None
         else notes_matching(principal, term)
     )
-    return NoteList(notes=[NoteRead.of(note) for note in session.scalars(statement)])
+    if cursor is not None:
+        key, last_id = decode_cursor(cursor, term)
+        statement = statement.where(
+            after_key(Note.updated_at if rank is None else rank, key, last_id)
+        )
+    notes = list(session.scalars(statement.limit(limit + 1)))
+    next_cursor = None
+    if len(notes) > limit:
+        notes = notes[:limit]
+        last = notes[-1]
+        if rank is None:
+            next_cursor = encode_cursor(None, last.updated_at, last.id)
+        else:
+            last_rank = session.scalar(select(rank).where(Note.id == last.id))
+            next_cursor = encode_cursor(term, float(last_rank), last.id)
+        response.headers["X-Next-Cursor"] = next_cursor
+    return NoteList(notes=[NoteRead.of(note) for note in notes], next_cursor=next_cursor)
 
 
 @router.get("/notes/{ref}", summary="Read one note by NOTE-n or by id")

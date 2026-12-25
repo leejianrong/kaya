@@ -77,6 +77,38 @@ describe('listNotes', () => {
   })
 })
 
+describe('listNotes paging (KAY-140)', () => {
+  it('follows next_cursor to the end and concatenates the pages', async () => {
+    const pages = [
+      { notes: [{ ref: 'NOTE-1' }], next_cursor: 'abc' },
+      { notes: [{ ref: 'NOTE-2' }], next_cursor: null },
+    ]
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(JSON.stringify(pages.shift()), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    ) as unknown as typeof fetch
+
+    const notes = await listNotes({ q: 'x', fetchImpl })
+
+    expect(notes.map((n) => n.ref)).toEqual(['NOTE-1', 'NOTE-2'])
+    const urls = vi.mocked(fetchImpl).mock.calls.map((call) => (call as unknown as [string])[0])
+    expect(urls).toEqual([
+      '/api/v1/notes?q=x',
+      '/api/v1/notes?q=x&limit=200&cursor=abc',
+    ])
+  })
+
+  it('returns a single page when asked for the first only', async () => {
+    const fetchImpl = recorder({ notes: [{ ref: 'NOTE-1' }], next_cursor: 'abc' })
+
+    await expect(listNotes({ firstPageOnly: true, fetchImpl })).resolves.toHaveLength(1)
+    expect(vi.mocked(fetchImpl)).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('moveNote', () => {
   it('puts identical bytes on the wire as an updateNote of path alone', async () => {
     // ADR 0008: moving a note *is* a `PATCH` to `path`. `kaya-client` pins the same equivalence

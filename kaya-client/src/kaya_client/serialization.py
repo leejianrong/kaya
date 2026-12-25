@@ -202,7 +202,8 @@ def _as_human(shaped: Shaped) -> str:
     # The payload rather than the `Shaped`: the templates are a function of `kind` and `noun` and of
     # nothing that shaping produced, which is the same statement `attach_summary`'s arity makes from
     # the other direction.
-    trailing = (summary_line(shaped), help_block(payload))
+    more = None if payload.next_cursor is None else f"next_cursor: {payload.next_cursor}"
+    trailing = (summary_line(shaped), more, help_block(payload))
     return BLOCK_GAP.join([body, *(block for block in trailing if block is not None)])
 
 

@@ -34,6 +34,9 @@ export function notePath(ref: string): string {
   return `notes/${encodeURIComponent(ref)}`
 }
 
+/** The API's largest page (`backend/app/api/paging.py`'s `MAX_LIMIT`). */
+const PAGE_SIZE = 200
+
 /**
  * Every note the caller owns, newest first — or, with `q`, the ones that match it (KAN-559).
  *
@@ -46,12 +49,32 @@ export function notePath(ref: string): string {
  *
  * The response is the same `NoteList` shape a plain list gets, so this stays one function rather
  * than a second one for the search case.
+ *
+ * **Paged since KAY-140.** The API returns one page and a `next_cursor`; the sidebar and the search
+ * list need every note, so this follows the cursor to the end (continuation pages are `PAGE_SIZE`).
+ * Pass `firstPageOnly` for just the first, best-ranked page (the wikilink autocomplete does).
  */
-export async function listNotes(options: Options & { q?: string } = {}): Promise<Note[]> {
-  const { q, ...rest } = options
-  const path = q === undefined ? 'notes' : `notes?q=${encodeURIComponent(q)}`
-  const payload = await apiRequest<NoteList>(path, rest)
-  return payload.notes
+export async function listNotes(
+  options: Options & { q?: string; firstPageOnly?: boolean } = {},
+): Promise<Note[]> {
+  const { q, firstPageOnly, ...rest } = options
+  const notes: Note[] = []
+  let cursor: string | null = null
+  do {
+    // The first request is the plain one this function always made (the server's page of 50); only
+    // a continuation asks for the largest page, so a big corpus is a few requests.
+    const parts = q === undefined ? [] : [`q=${encodeURIComponent(q)}`]
+    if (cursor !== null) {
+      parts.push(`limit=${PAGE_SIZE}`, `cursor=${encodeURIComponent(cursor)}`)
+    }
+    const payload: NoteList = await apiRequest<NoteList>(
+      parts.length === 0 ? 'notes' : `notes?${parts.join('&')}`,
+      rest,
+    )
+    notes.push(...payload.notes)
+    cursor = firstPageOnly === true ? null : (payload.next_cursor ?? null)
+  } while (cursor !== null)
+  return notes
 }
 
 /** One note, addressed as `NOTE-12`, `note-12` or `12` — all three resolve identically. */

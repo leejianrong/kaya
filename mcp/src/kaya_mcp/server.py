@@ -153,11 +153,14 @@ def _text_limit() -> int:
 
 
 @server.tool()
-def list_notes(fields: list[str] | None = None) -> dict[str, Any]:
-    """List every note the caller owns, newest first. `fields` narrows the result (ADR
-    0004/0006)."""
+def list_notes(
+    fields: list[str] | None = None, cursor: str | None = None, limit: int | None = None
+) -> dict[str, Any]:
+    """List the caller's notes, newest first, one page at a time (default 50, `limit` 1-200). When
+    the result has a `next_cursor`, pass it back as `cursor` for the next page. `fields` narrows the
+    result (ADR 0004/0006)."""
     try:
-        payload = tools.list_notes()
+        payload = tools.list_notes(cursor, limit)
         return render(payload, fields=fields, text_limit=_text_limit(), fmt="data")
     except KayaError as failure:
         _fail(failure)
@@ -212,11 +215,17 @@ def edit_note(
 
 
 @server.tool()
-def search_notes(q: str, fields: list[str] | None = None) -> dict[str, Any]:
+def search_notes(
+    q: str,
+    fields: list[str] | None = None,
+    cursor: str | None = None,
+    limit: int | None = None,
+) -> dict[str, Any]:
     """Notes matching `q`, ranked by relevance (KAN-558) — the same shape `list_notes` returns,
-    because `KayaClient.list_notes` is the one call both verbs make (KAN-559)."""
+    because `KayaClient.list_notes` is the one call both verbs make (KAN-559). Paged like
+    `list_notes`: pass `next_cursor` back as `cursor` with the same `q`."""
     try:
-        payload = tools.search_notes(q)
+        payload = tools.search_notes(q, cursor, limit)
         return render(payload, fields=fields, text_limit=_text_limit(), fmt="data")
     except KayaError as failure:
         _fail(failure)

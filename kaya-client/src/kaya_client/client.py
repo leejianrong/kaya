@@ -51,7 +51,7 @@ import httpx
 from kaya_client.errors import RETRY_AFTER_KEY, ApiError, TransportError, UsageError
 from kaya_client.frontmatter import PATH_KEY, REF_KEY, TITLE_KEY, compose_document, parse_document
 from kaya_client.history import number_versions, unified_diff
-from kaya_client.payloads import Payload
+from kaya_client.payloads import Payload, Record
 
 # --------------------------------------------------------------------------- the deadline
 #
@@ -145,6 +145,8 @@ given, and ``None`` means *wait forever* — a phase nobody thought about is how
 unbounded, which for a CLI is a process that never returns."""
 
 NOTES_PATH = "/api/v1/notes"
+MAX_PAGE = 200
+"""The API's largest page (``app/api/paging.py``'s ``MAX_LIMIT``), what ``every_note`` asks for."""
 
 QUERY_PARAM = "q"
 """``GET /api/v1/notes``'s search parameter (KAN-558, KAN-559). Named once so `list_notes` and its
@@ -324,7 +326,9 @@ class KayaClient:
 
     # ---------------------------------------------------------------- verbs
 
-    def list_notes(self, q: str | None = None) -> Payload:
+    def list_notes(
+        self, q: str | None = None, *, cursor: str | None = None, limit: int | None = None
+    ) -> Payload:
         """Every note the caller owns, newest first — or, with ``q``, the ones that match it.
 
         ``GET /api/v1/notes`` orders by ``updated_at DESC, id DESC`` with no ``q``, and by
@@ -345,8 +349,19 @@ class KayaClient:
         The response is the same ``NoteList`` shape either way — no ``rank`` key, nothing to
         distinguish a search from a list except the notes it returned — so this method needs no
         second envelope and no second set of columns.
+
+        **Paged since KAY-140.** The API returns one page (default 50, max 200) and a
+        ``next_cursor``; this method returns exactly that page, with the cursor on the payload.
+        ``cursor`` and ``limit`` are forwarded verbatim and only when given, so a plain call is
+        still the byte-identical request. The cursor is bound to ``q`` server-side, so pass the same
+        ``q`` with it. Callers that need *every* note use ``every_note``.
         """
-        path = NOTES_PATH if q is None else f"{NOTES_PATH}?{urlencode({QUERY_PARAM: q})}"
+        params = {
+            name: value
+            for name, value in ((QUERY_PARAM, q), ("cursor", cursor), ("limit", limit))
+            if value is not None
+        }
+        path = f"{NOTES_PATH}?{urlencode(params)}" if params else NOTES_PATH
         body = self._request("GET", path)
         return Payload.collection(
             noun=NOTE_NOUN,
@@ -354,7 +369,19 @@ class KayaClient:
             records=body.get(NOTE_ENVELOPE, []),
             columns=NOTE_LIST_COLUMNS,
             prose_fields=NOTE_PROSE_FIELDS,
-        )
+        ).with_next_cursor(body.get("next_cursor"))
+
+    def every_note(self, q: str | None = None) -> list[Record]:
+        """Every note, by following ``next_cursor`` in pages of ``MAX_PAGE``: for the callers whose
+        job is the whole corpus (``export_all``), not for a human or agent read."""
+        notes: list[Record] = []
+        cursor = None
+        while True:
+            page = self.list_notes(q, cursor=cursor, limit=MAX_PAGE)
+            notes.extend(page.records)
+            cursor = page.next_cursor
+            if cursor is None:
+                return notes
 
     def recent_notes(self, limit: int = RECENT_NOTES) -> Payload:
         """The caller's most recently updated notes, at most ``limit`` of them — bare `kaya`.
@@ -365,18 +392,14 @@ class KayaClient:
         it a parameter would mean every caller of ``list_notes`` deciding a number, and the obvious
         default for that number is "all", which is the wall SLICES §V2b's "recent" exists to avoid.
 
-        **Honest about what it costs: this fetches everything and keeps the first few.** There is no
-        ``?limit=`` on `GET /api/v1/notes` and no cursor — paging is deferred (SLICES), and no card
-        has asked for one — so the saving is entirely in what is *rendered*, which is the expensive
-        end for the consumer this layer exists for but not for the database. When paging lands, this
-        method is the one call site that has to change and the CLI does not, which is the other
-        reason it is a method here rather than a slice in an adapter.
+        Asks for one page of exactly ``limit`` rows (KAY-140), so the cost is the display's too.
+        The cursor is dropped: a bare `kaya` overview has no "next page".
 
         The order is the API's — ``updated_at DESC, id DESC`` — so "recent" is the server's opinion
         and not a second sort. ``limit`` is a parameter with a default rather than a constant read
         inside, so a test can drive the boundary without monkeypatching a module attribute.
         """
-        return self.list_notes().limited_to(limit)
+        return self.list_notes(limit=max(limit, 1)).limited_to(limit).with_next_cursor(None)
 
     def get_note(self, ref: str) -> Payload:
         """One note, addressed as ``NOTE-12``, ``note-12`` or bare ``12``.
@@ -755,7 +778,7 @@ class KayaClient:
         """
         root = Path(directory)
         written = []
-        for note in self.list_notes().records:
+        for note in self.every_note():
             relative = _vault_relative_path(note)
             target = root.joinpath(*relative.parts)
             target.parent.mkdir(parents=True, exist_ok=True)

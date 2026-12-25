@@ -87,6 +87,14 @@ class Payload:
     the probe found a non-zero count; it survives `narrowed_to`/`with_records`/`limited_to`
     because they all use `dataclasses.replace`."""
 
+    next_cursor: str | None = None
+    """KAY-140: the opaque cursor for the next page of a paged list, or ``None`` on the last page.
+    Data about *this* result, so it is in-band for every format (`Shaped.as_dict`, the human footer)
+    and, like the format hint, survives `narrowed_to`/`with_records`/`limited_to`."""
+
+    def with_next_cursor(self, cursor: str | None) -> "Payload":
+        return replace(self, next_cursor=cursor)
+
     def with_format_hint(self, changed_lines: int) -> "Payload":
         """The same payload, flagged as one whose saved body ``format`` would change."""
         return replace(self, format_changed_lines=changed_lines)
@@ -271,6 +279,8 @@ class Shaped:
 
         if self.summary is not None:
             shaped["summary"] = dict(self.summary)
+        if self.payload.next_cursor is not None:
+            shaped["next_cursor"] = self.payload.next_cursor
         # Lazy: `hints` imports this module for `Payload`/`Kind`.
         from kaya_client.hints import format_help_lines
 

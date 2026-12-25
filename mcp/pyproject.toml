@@ -2,7 +2,9 @@
 name = "kaya-mcp"
 # 0.6.0 — KAN-1816: `edit_note` gains a `format` boolean (ADR 0015 amendment; no 16th tool), and a
 # write that would change under format carries a `help` hint. Behavioural, so a minor bump.
-version = "0.6.0"
+# 0.7.0 — KAY-140: `list_notes` and `search_notes` gain `cursor` and `limit` (no new tool; ADR 0015
+# precondition 3). Behavioural, so a minor bump.
+version = "0.7.0"
 description = "kaya's MCP server — a thin adapter over kaya-client"
 readme = "README.md"
 license = "Apache-2.0"

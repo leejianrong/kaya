@@ -66,7 +66,10 @@ Outline's patch tool and breadcrumbs, Notion's markdown-first agent API.
    has asked for. `kaya note history` and `kaya note diff` are the CLI side; `list_versions` and
    `diff_version` stay CLI-first per decision 4.
 2. **A trash** (soft delete and restore) before `delete_note` is exposed at all.
-3. **Paging on `GET /notes`.**
+3. **Paging on `GET /notes`.** *Done (KAY-140):* keyset cursor (`updated_at DESC, id DESC`, or
+   `ts_rank DESC, id DESC` with `q`), `limit` default 50, max 200, `next_cursor` in the body and as
+   `X-Next-Cursor`. A cursor is bound to its `q`; a mismatch is `400 invalid_cursor`. `kaya note list
+   --limit/--cursor`, and `limit`/`cursor` on `list_notes` and `search_notes` (no new tool).
 4. **Kaya token presets** mirroring pandan ADR 0027: read-only, no-delete, and a scope for structural
    changes (move, delete).
 5. **Re-measure resident tokens**, and record the number here as the new ceiling.

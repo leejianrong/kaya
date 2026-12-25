@@ -44,6 +44,7 @@ the whole HTTP contract below is then assertable by the no-infrastructure test l
 
 from collections.abc import Iterable
 from enum import IntEnum
+from typing import Any
 
 from fastapi import HTTPException, status
 from sqlalchemy import ColumnElement, Select, and_, func, or_, select
@@ -269,6 +270,16 @@ psycopg 3, both spellings return ``'foo' & 'bar'`` for ``foo bar`` (KAN-558's ex
 constant in this file either way, so nothing user-supplied is ever near the position."""
 
 
+def _rank(tsquery: ColumnElement[Any]) -> ColumnElement[float]:
+    return func.ts_rank(Note.search_vector, tsquery)
+
+
+def search_rank(term: str) -> ColumnElement[float]:
+    """``ts_rank`` of a note against ``term``: the expression ``notes_matching`` orders by (through
+    the same ``_rank``), which a page cursor (KAY-140, ``app/api/paging.py``) compares against."""
+    return _rank(func.websearch_to_tsquery(SEARCH_CONFIG, term))
+
+
 def notes_matching(principal: Principal, term: str) -> Select[tuple[Note]]:
     """The caller's notes matching ``term``, best match first, in a **deterministic** order.
 
@@ -322,7 +333,7 @@ def notes_matching(principal: Principal, term: str) -> Select[tuple[Note]]:
     return (
         notes_visible_to(principal)
         .where(Note.search_vector.bool_op("@@")(tsquery))
-        .order_by(func.ts_rank(Note.search_vector, tsquery).desc(), Note.id.desc())
+        .order_by(_rank(tsquery).desc(), Note.id.desc())
     )
 
 

@@ -46,10 +46,11 @@ def _client() -> Iterator[KayaClient]:
         yield client
 
 
-def list_notes() -> Payload:
-    """`list_notes`: every note the caller owns, newest first."""
+def list_notes(cursor: str | None = None, limit: int | None = None) -> Payload:
+    """`list_notes`: one page of the caller's notes, newest first (KAY-140: default 50, max 200;
+    `next_cursor` on the result continues it)."""
     with _client() as client:
-        return client.list_notes()
+        return client.list_notes(cursor=cursor, limit=limit)
 
 
 def get_note(ref: str) -> Payload:
@@ -89,14 +90,14 @@ def edit_note(
         )
 
 
-def search_notes(q: str) -> Payload:
+def search_notes(q: str, cursor: str | None = None, limit: int | None = None) -> Payload:
     """`search_notes`: the same `list_notes` call with `q` forwarded (KAN-558/559).
 
     There is no separate search method on `KayaClient` — the API returns the same `NoteList`
     shape either way — so there is no separate call here either.
     """
     with _client() as client:
-        return client.list_notes(q)
+        return client.list_notes(q, cursor=cursor, limit=limit)
 
 
 def get_backlinks(ref: str) -> Payload:

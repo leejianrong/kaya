@@ -85,6 +85,8 @@ from kaya_cli.parsing import (
     BODY_FILE_FLAG,
     BODY_FLAG,
     CHECK_FLAG,
+    CURSOR_FLAG,
+    LIMIT_FLAG,
     NO_TEXT_LIMIT,
     OUT_FLAG,
     PATH_FLAG,
@@ -266,7 +268,7 @@ def _add_note_verbs(note_commands, flags: argparse.ArgumentParser) -> None:
     listing = note_commands.add_parser(
         verbs.LIST,
         parents=[flags],
-        help="list the notes you own, newest first, or search them with --q",
+        help="list the notes you own, newest first (paged), or search them with --q",
         description="List the notes you own, newest first. --q searches title and body.",
     )
     listing.add_argument(
@@ -277,6 +279,19 @@ def _add_note_verbs(note_commands, flags: argparse.ArgumentParser) -> None:
             "search title and body, ranked by relevance (KAN-558); omit to list every note. "
             "A present but blank term is refused (400)"
         ),
+    )
+    listing.add_argument(
+        LIMIT_FLAG,
+        type=context.positive_limit,
+        default=None,
+        metavar="N",
+        help="page size, 1-200 (the API's default is 50) (KAY-140)",
+    )
+    listing.add_argument(
+        CURSOR_FLAG,
+        default=None,
+        metavar="CURSOR",
+        help="continue after the `next_cursor` a previous page printed; pass the same --q",
     )
 
     get = note_commands.add_parser(
