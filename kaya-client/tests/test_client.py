@@ -416,3 +416,61 @@ def test_retry_after_on_another_status_is_left_alone() -> None:
         client.list_notes()
 
     assert "retry_after" not in caught.value.payload["error"]
+
+
+# --------------------------------------------------------------------------- paging (KAY-140)
+
+PAGE_ONE = {"notes": NOTE_LIST_BODY["notes"][:1], "next_cursor": "abc"}
+PAGE_TWO = {"notes": NOTE_LIST_BODY["notes"][1:], "next_cursor": None}
+
+
+def test_a_plain_list_still_adds_no_limit_or_cursor_parameter() -> None:
+    handler = responder(200, NOTE_LIST_BODY)
+    with client_over(handler) as client:
+        client.list_notes()
+    assert dict(handler.seen.url.params) == {}  # type: ignore[attr-defined]
+
+
+def test_list_notes_forwards_limit_and_cursor_next_to_q() -> None:
+    handler = responder(200, PAGE_TWO)
+    with client_over(handler) as client:
+        client.list_notes("reading", cursor="abc", limit=10)
+    params = dict(handler.seen.url.params)  # type: ignore[attr-defined]
+    assert params == {"q": "reading", "cursor": "abc", "limit": "10"}
+
+
+def test_the_next_cursor_rides_on_the_payload_and_in_the_structured_output() -> None:
+    with client_over(responder(200, PAGE_ONE)) as client:
+        payload = client.list_notes(limit=1)
+    assert payload.next_cursor == "abc"
+    assert render(payload, fmt="data")["next_cursor"] == "abc"  # type: ignore[index]
+    assert "next_cursor: abc" in render(payload, fmt="human")  # type: ignore[operator]
+
+
+def test_the_last_page_has_no_next_cursor_key() -> None:
+    with client_over(responder(200, PAGE_TWO)) as client:
+        payload = client.list_notes()
+    assert payload.next_cursor is None
+    assert "next_cursor" not in render(payload, fmt="data")  # type: ignore[operator]
+    assert "next_cursor" not in render(payload, fmt="human")  # type: ignore[operator]
+
+
+def test_every_note_follows_the_cursor_to_the_end() -> None:
+    seen: list[dict[str, str]] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(dict(request.url.params))
+        return httpx.Response(200, json=PAGE_TWO if "cursor" in request.url.params else PAGE_ONE)
+
+    with client_over(handle) as client:
+        notes = client.every_note()
+    assert [note["ref"] for note in notes] == ["NOTE-12", "NOTE-3"]
+    assert seen == [{"limit": "200"}, {"limit": "200", "cursor": "abc"}]
+
+
+def test_recent_notes_asks_for_only_what_it_shows() -> None:
+    handler = responder(200, PAGE_ONE)
+    with client_over(handler) as client:
+        payload = client.recent_notes(1)
+    assert dict(handler.seen.url.params) == {"limit": "1"}  # type: ignore[attr-defined]
+    assert payload.next_cursor is None

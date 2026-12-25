@@ -92,6 +92,30 @@ def test_note_list_with_no_q_is_the_same_request_as_before(answering) -> None:
     assert seen[0].url.query == b""
 
 
+def test_note_list_forwards_cursor_and_limit_next_to_q(answering) -> None:
+    """KAY-140: paging flags reach the wire verbatim, composed with ``--q``."""
+    seen = answering(200, NOTES)
+    code = main(["note", "list", "--q", "reading", "--cursor", "abc", "--limit", "5"])
+
+    assert code == 0
+    assert dict(seen[0].url.params) == {"q": "reading", "cursor": "abc", "limit": "5"}
+
+
+def test_note_list_prints_the_next_cursor_when_there_is_one(capsys, answering) -> None:
+    answering(200, {**NOTES, "next_cursor": "abc"})
+    main(["note", "list", "--limit", "1", "--format", "json"])
+
+    assert json.loads(capsys.readouterr().out)["next_cursor"] == "abc"
+
+
+@pytest.mark.parametrize("limit", ["0", "201", "x"])
+def test_note_list_refuses_a_limit_outside_1_to_200(limit, answering) -> None:
+    seen = answering(200, NOTES)
+
+    assert main(["note", "list", "--limit", limit]) == 2
+    assert seen == []
+
+
 def test_note_list_composes_with_fields_and_the_summary(capsys, answering) -> None:
     """The card's own acceptance line: `--q` composes with `--fields` and the aggregate describes
     the *matched* set, not the corpus — true here by construction (`attach_summary` takes one

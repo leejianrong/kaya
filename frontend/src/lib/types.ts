@@ -31,9 +31,10 @@ export interface Note {
   workspace_id: number | null
 }
 
-/** `GET /api/v1/notes`. A named envelope so `summary` and `next_cursor` can be added later. */
+/** `GET /api/v1/notes`: one page and the cursor for the next (`null` on the last), KAY-140. */
 export interface NoteList {
   notes: Note[]
+  next_cursor: string | null
 }
 
 /**

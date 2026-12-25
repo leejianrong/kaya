@@ -307,7 +307,7 @@ def test_another_users_note_is_a_403_and_is_omitted_from_the_list(client: Any) -
         assert forbidden.json()["error"]["code"] == "note_forbidden"
         assert hers["title"] not in forbidden.text, "a refusal must not disclose the note"
 
-    assert client.get(NOTES, headers=auth(BOB_TOKEN)).json() == {"notes": []}
+    assert client.get(NOTES, headers=auth(BOB_TOKEN)).json() == {"notes": [], "next_cursor": None}
     assert len(client.get(NOTES, headers=auth(ALICE_TOKEN)).json()["notes"]) == 1
 
 
@@ -354,15 +354,15 @@ def test_every_route_requires_a_bearer(client: Any, method: str) -> None:
 @pytest.mark.usefixtures("alice")
 def test_the_list_is_an_envelope_with_a_named_key(client: Any) -> None:
     """PLAN §Implementation decisions fixes the shape up front, so `summary` and `next_cursor` are
-    additive when V2b and a paging card arrive rather than a breaking change to a bare array."""
+    additive when V2b and a paging card arrive (`next_cursor` did, KAY-140)."""
     empty = client.get(NOTES, headers=auth(ALICE_TOKEN))
 
-    assert empty.json() == {"notes": []}, "an empty page is a definitive zero state"
+    assert empty.json() == {"notes": [], "next_cursor": None}, "an empty page is a zero state"
 
     create(client, ALICE_TOKEN, title="one")
     filled = client.get(NOTES, headers=auth(ALICE_TOKEN)).json()
 
-    assert set(filled) == {"notes"}
+    assert set(filled) == {"notes", "next_cursor"}
     assert set(filled["notes"][0]) == {
         "ref",
         "id",
