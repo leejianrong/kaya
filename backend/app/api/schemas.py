@@ -75,6 +75,21 @@ class NoteRead(BaseModel):
         return cls.model_validate(note)
 
 
+class TrashedNoteRead(NoteRead):
+    """A note in the trash (KAY-139): a ``NoteRead`` plus when it was trashed. A separate type so
+    the pinned ``NoteRead`` key list (every live read) does not grow a field that is ``null``
+    everywhere but the trash."""
+
+    deleted_at: datetime
+
+
+class TrashList(BaseModel):
+    """``GET /notes/trash``: same envelope and paging as ``NoteList``, newest-trashed first."""
+
+    notes: list[TrashedNoteRead]
+    next_cursor: str | None = None
+
+
 class NoteList(BaseModel):
     """The list envelope, named rather than bare.
 

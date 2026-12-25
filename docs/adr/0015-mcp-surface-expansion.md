@@ -65,7 +65,10 @@ Outline's patch tool and breadcrumbs, Notion's markdown-first agent API.
    after its client); a separate `mcp` channel would need a header the client sends, which no one
    has asked for. `kaya note history` and `kaya note diff` are the CLI side; `list_versions` and
    `diff_version` stay CLI-first per decision 4.
-2. **A trash** (soft delete and restore) before `delete_note` is exposed at all.
+2. **A trash** (soft delete and restore) before `delete_note` is exposed at all. *Done (KAY-139):*
+   `DELETE /notes/{ref}` now trashes; `GET /notes/trash`, `POST /notes/{ref}/restore` and
+   `DELETE /notes/{ref}/purge` (refused unless trashed) are the rest; `kaya note delete/trash/restore/
+   purge`. No MCP tool yet: `delete_note` and `restore_note` are KAY-219.
 3. **Paging on `GET /notes`.** *Done (KAY-140):* keyset cursor (`updated_at DESC, id DESC`, or
    `ts_rank DESC, id DESC` with `q`), `limit` default 50, max 200, `next_cursor` in the body and as
    `X-Next-Cursor`. A cursor is bound to its `q`; a mismatch is `400 invalid_cursor`. `kaya note list

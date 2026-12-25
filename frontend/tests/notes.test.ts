@@ -11,6 +11,9 @@ import {
   deleteNote,
   listBacklinks,
   listNotes,
+  listTrash,
+  purgeNote,
+  restoreNote,
   moveFolder,
   moveNote,
   notePath,
@@ -221,5 +224,47 @@ describe('listBacklinks (KAN-568)', () => {
     const [, init] = vi.mocked(fetchImpl).mock.calls[0] as [string, RequestInit]
     expect(init.method).toBe('GET')
     expect(init.body).toBeUndefined()
+  })
+})
+
+describe('the trash (KAY-139)', () => {
+  const trashed = (ref: string) => ({ ref, deleted_at: '2026-12-25T07:00:00Z' })
+
+  it('listTrash follows next_cursor like listNotes', async () => {
+    const pages = [
+      { notes: [trashed('NOTE-2')], next_cursor: 'abc' },
+      { notes: [trashed('NOTE-1')], next_cursor: null },
+    ]
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(JSON.stringify(pages.shift()), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    ) as unknown as typeof fetch
+
+    const found = await listTrash({ fetchImpl })
+
+    expect(found.map((n) => n.ref)).toEqual(['NOTE-2', 'NOTE-1'])
+    const urls = vi.mocked(fetchImpl).mock.calls.map((call) => (call as unknown as [string])[0])
+    expect(urls).toEqual(['/api/v1/notes/trash', '/api/v1/notes/trash?limit=200&cursor=abc'])
+  })
+
+  it('restoreNote POSTs to /restore and returns the note', async () => {
+    const fetchImpl = recorder({ ref: 'NOTE-1' })
+
+    await expect(restoreNote('NOTE-1', { fetchImpl })).resolves.toMatchObject({ ref: 'NOTE-1' })
+
+    const [url, init] = vi.mocked(fetchImpl).mock.calls[0] as unknown as [string, RequestInit]
+    expect([url, init.method]).toEqual(['/api/v1/notes/NOTE-1/restore', 'POST'])
+  })
+
+  it('purgeNote DELETEs /purge', async () => {
+    const fetchImpl = recorder(null, 204)
+
+    await purgeNote('NOTE-1', { fetchImpl })
+
+    const [url, init] = vi.mocked(fetchImpl).mock.calls[0] as unknown as [string, RequestInit]
+    expect([url, init.method]).toEqual(['/api/v1/notes/NOTE-1/purge', 'DELETE'])
   })
 })

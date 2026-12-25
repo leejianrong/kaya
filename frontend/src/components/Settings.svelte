@@ -153,6 +153,10 @@
       <span class="name">Access tokens</span>
       <span class="hint">Mint and revoke tokens for the CLI and agents</span>
     </a>
+    <a href="/trash" onclick={(event) => interceptClick(event, '/trash')} data-testid="settings-trash">
+      <span class="name">Trash</span>
+      <span class="hint">Restore deleted notes, or delete them for good</span>
+    </a>
     <a href="/pandan" onclick={(event) => interceptClick(event, '/pandan')} data-testid="settings-pandan">
       <span class="name">Pandan connection</span>
       <span class="hint">Link a pandan account for board embeds</span>

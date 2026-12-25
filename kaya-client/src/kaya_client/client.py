@@ -191,6 +191,13 @@ DELETED_KEY = "deleted"
 NOTE_DELETED_COLUMNS = ("ref", DELETED_KEY)
 """What a `204` renders as. See ``delete_note`` for why it is a record rather than nothing."""
 
+PURGED_KEY = "purged"
+NOTE_PURGED_COLUMNS = ("ref", PURGED_KEY)
+TRASH_SEGMENT = "/trash"
+TRASHED_NOUN = "trashed note"
+TRASH_COLUMNS = ("ref", "title", "path", "deleted_at")
+"""KAY-139: the trash list's default human row: the note's, plus when it was trashed."""
+
 LINKS_SEGMENT = "/links"
 BACKLINKS_SEGMENT = "/backlinks"
 """KAN-566's two sub-resources of a note, appended to ``_note_path``'s single encoded segment.
@@ -586,7 +593,9 @@ class KayaClient:
         return self.update_note(ref, path=path)
 
     def delete_note(self, ref: str) -> Payload:
-        """``DELETE /api/v1/notes/{ref}``. A `204` with no body, rendered as a definitive record.
+        """``DELETE /api/v1/notes/{ref}``: **moves the note to the trash** since KAY-139
+        (``restore_note`` undoes it, ``purge_note`` is the permanent one). A `204` with no body,
+        rendered as a definitive record.
 
         The route answers "nothing left to describe", and an adapter that printed nothing would be
         emitting the empty string — indistinguishable from a crashed pipe, which is the same
@@ -606,6 +615,40 @@ class KayaClient:
             envelope_key=NOTE_ENVELOPE,
             record={"ref": ref, DELETED_KEY: True},
             columns=NOTE_DELETED_COLUMNS,
+            prose_fields=NOTE_PROSE_FIELDS,
+        )
+
+    def list_trash(self, *, cursor: str | None = None, limit: int | None = None) -> Payload:
+        """``GET /api/v1/notes/trash``: one page of trashed notes, newest-trashed first, with
+        ``deleted_at`` in the row. Paged exactly like ``list_notes`` (``next_cursor`` on the
+        payload). The noun is ``trashed note`` so ``hints`` (keyed on ``note``) offers nothing: a
+        trashed note cannot be ``note get``-ed."""
+        pairs = (("cursor", cursor), ("limit", limit))
+        params = {name: value for name, value in pairs if value is not None}
+        path = f"{NOTES_PATH}{TRASH_SEGMENT}" + (f"?{urlencode(params)}" if params else "")
+        body = self._request("GET", path)
+        return Payload.collection(
+            noun=TRASHED_NOUN,
+            envelope_key=NOTE_ENVELOPE,
+            records=body.get(NOTE_ENVELOPE, []),
+            columns=TRASH_COLUMNS,
+            prose_fields=NOTE_PROSE_FIELDS,
+        ).with_next_cursor(body.get("next_cursor"))
+
+    def restore_note(self, ref: str) -> Payload:
+        """``POST /api/v1/notes/{ref}/restore``: the note comes back whole, as it was (same ref,
+        ``updated_at`` and history)."""
+        return self._note(self._request("POST", f"{self._note_path(ref)}/restore"))
+
+    def purge_note(self, ref: str) -> Payload:
+        """``DELETE /api/v1/notes/{ref}/purge``: permanent, and the API refuses a note that is not
+        in the trash (`409`). Rendered like ``delete_note``: a record, not silence."""
+        self._request("DELETE", f"{self._note_path(ref)}/purge")
+        return Payload.entity(
+            noun=NOTE_NOUN,
+            envelope_key=NOTE_ENVELOPE,
+            record={"ref": ref, PURGED_KEY: True},
+            columns=NOTE_PURGED_COLUMNS,
             prose_fields=NOTE_PROSE_FIELDS,
         )
 

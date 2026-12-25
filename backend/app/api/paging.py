@@ -55,19 +55,24 @@ def invalid_cursor() -> HTTPException:
     )
 
 
-def encode_cursor(term: str | None, key: float | datetime, note_id: int) -> str:
+def encode_cursor(
+    term: str | None, key: float | datetime, note_id: int, scope: str = "notes"
+) -> str:
     stamp = key.isoformat() if isinstance(key, datetime) else key
-    raw = json.dumps({"q": term, "k": [stamp, note_id]}, separators=(",", ":"))
+    raw = json.dumps({"q": term, "s": scope, "k": [stamp, note_id]}, separators=(",", ":"))
     return base64.urlsafe_b64encode(raw.encode()).decode().rstrip("=")
 
 
-def decode_cursor(cursor: str, term: str | None) -> tuple[float | datetime, int]:
-    """The ``(sort key, id)`` to continue after, or ``400 invalid_cursor``."""
+def decode_cursor(
+    cursor: str, term: str | None, scope: str = "notes"
+) -> tuple[float | datetime, int]:
+    """The ``(sort key, id)`` to continue after, or ``400 invalid_cursor``. ``scope`` keeps a trash
+    cursor (``"trash"``, KAY-139) from being replayed against the list and the reverse."""
     try:
         padded = cursor + "=" * (-len(cursor) % 4)
         data = json.loads(base64.urlsafe_b64decode(padded.encode()))
         stamp, note_id = data["k"]
-        if data["q"] != term or type(note_id) is not int:
+        if data["q"] != term or data["s"] != scope or type(note_id) is not int:
             raise invalid_cursor()
         key: float | datetime = float(stamp) if term is not None else datetime.fromisoformat(stamp)
     except HTTPException:

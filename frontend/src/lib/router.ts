@@ -32,6 +32,7 @@ export type Route =
   | { name: 'tokens' }
   | { name: 'pandan' }
   | { name: 'settings' }
+  | { name: 'trash' }
   | { name: 'device' }
   | { name: 'unknown'; path: string }
 
@@ -76,6 +77,10 @@ export function parseRoute(pathname: string): Route {
     return { name: 'settings' }
   }
 
+  if (path === '/trash') {
+    return { name: 'trash' }
+  }
+
   if (path === '/device') {
     return { name: 'device' }
   }
@@ -98,6 +103,8 @@ export function routeHref(route: Route): string {
       return '/pandan'
     case 'settings':
       return '/settings'
+    case 'trash':
+      return '/trash'
     case 'device':
       return '/device'
     case 'unknown':

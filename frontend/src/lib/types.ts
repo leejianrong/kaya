@@ -31,6 +31,17 @@ export interface Note {
   workspace_id: number | null
 }
 
+/** A note in the trash (`GET /api/v1/notes/trash`, KAY-139): a note plus when it was trashed. */
+export interface TrashedNote extends Note {
+  deleted_at: string
+}
+
+/** `GET /api/v1/notes/trash`: same paging as `NoteList`. */
+export interface TrashList {
+  notes: TrashedNote[]
+  next_cursor: string | null
+}
+
 /** `GET /api/v1/notes`: one page and the cursor for the next (`null` on the last), KAY-140. */
 export interface NoteList {
   notes: Note[]

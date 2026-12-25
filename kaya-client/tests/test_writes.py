@@ -271,6 +271,57 @@ def test_delete_reports_the_ref_the_caller_used() -> None:
     assert payload.record["ref"] == "12"
 
 
+# ------------------------------------------------------------------------------ trash (KAY-139)
+
+TRASHED = {**GROCERIES, "deleted_at": "2026-12-25T07:00:00+00:00"}
+
+
+def test_restore_posts_to_the_restore_route_and_returns_the_note() -> None:
+    handler = recorder(200)
+    with client_over(handler) as client:
+        payload = client.restore_note("NOTE-12")
+
+    assert (handler.seen[0].method, handler.seen[0].url.path) == (
+        "POST",
+        f"{NOTES_PATH}/NOTE-12/restore",
+    )
+    assert payload.kind is Kind.ENTITY
+    assert payload.record["ref"] == GROCERIES["ref"]
+
+
+def test_purge_deletes_the_purge_route_and_reports_it() -> None:
+    handler = recorder(204)
+    with client_over(handler) as client:
+        payload = client.purge_note("12")
+
+    assert (handler.seen[0].method, handler.seen[0].url.path) == (
+        "DELETE",
+        f"{NOTES_PATH}/12/purge",
+    )
+    assert payload.record == {"ref": "12", "purged": True}
+
+
+def test_list_trash_returns_a_collection_with_deleted_at_and_the_cursor() -> None:
+    handler = recorder(200, {"notes": [TRASHED], "next_cursor": "abc"})
+    with client_over(handler) as client:
+        payload = client.list_trash(cursor="prev", limit=5)
+
+    seen = handler.seen[0]
+    assert (seen.method, seen.url.path) == ("GET", f"{NOTES_PATH}/trash")
+    assert dict(seen.url.params) == {"cursor": "prev", "limit": "5"}
+    assert payload.kind is Kind.COLLECTION
+    assert payload.next_cursor == "abc"
+    assert payload.columns == ("ref", "title", "path", "deleted_at")
+
+
+def test_list_trash_with_no_arguments_adds_no_query_parameter() -> None:
+    handler = recorder(200, {"notes": [], "next_cursor": None})
+    with client_over(handler) as client:
+        client.list_trash()
+
+    assert handler.seen[0].url.query == b""
+
+
 # --------------------------------------------------------- the ref, on every method
 
 

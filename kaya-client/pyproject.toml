@@ -102,7 +102,8 @@ name = "kaya-client"
 # caller that passed `team_id`, so a minor bump while 0.x.
 # 0.23.0 — KAY-140: `list_notes(cursor=, limit=)` returns one page with `Payload.next_cursor`; the new
 # `every_note()` follows it (used by `export_all`); `recent_notes` asks for just `limit` rows.
-version = "0.23.0"
+# 0.24.0 — KAY-139: `delete_note` trashes; new `list_trash`, `restore_note`, `purge_note`.
+version = "0.24.0"
 description = "The shared core for kaya: the API client and the one payload-shaping seam"
 readme = "README.md"
 license = "Apache-2.0"

@@ -122,3 +122,10 @@ rather than layout:
   `frontend/tests/conflict-banner.test.ts` (both resolutions end to end, including a conflict on the
   retry), and the mutation that matters in both is replacing the precondition with
   `new Date(stamp).toISOString()`: it rounds `.881903` to `.881`, which refuses every correct write.
+
+## Amendment (2026-12-25, KAY-139): trash, restore and purge are not body writes
+
+Trashing, restoring and purging take no `if_updated_at` and are never refused with a `409` conflict
+(`409 note_not_in_trash` is a different, state error). Trash and restore **do not move `updated_at`**:
+the token a client holds stays valid across a round trip, and a restored note is byte-identical to what
+was trashed. A `PATCH` to a trashed note is a `404`; restore it first.

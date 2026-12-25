@@ -852,7 +852,7 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "kaya-client"
-version = "0.23.0"
+version = "0.24.0"
 source = { editable = "../kaya-client" }
 dependencies = [
     { name = "httpx" },

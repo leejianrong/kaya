@@ -209,7 +209,10 @@ export const NAV_DESTINATIONS: readonly NavDestination[] = [
     href: "/settings",
     icon: "settings",
     isActive: (r) =>
-      r.name === "settings" || r.name === "tokens" || r.name === "pandan",
+      r.name === "settings" ||
+      r.name === "tokens" ||
+      r.name === "pandan" ||
+      r.name === "trash",
   },
 ];
 
