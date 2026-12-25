@@ -25,7 +25,7 @@ kaya note edit NOTE-12 --title "A clearer title"
 kaya note move NOTE-12 archive/2026/groceries.md
 kaya note history NOTE-12            # every version, newest first, and who made it
 kaya note diff NOTE-12               # previous version against the latest
-kaya note delete NOTE-12
+kaya note delete NOTE-12            # to the trash; `note restore` / `note purge`
 kaya note export NOTE-12 --out groceries.md
 kaya note import groceries.md
 ```
@@ -72,7 +72,7 @@ Run `kaya --help` for the full list, or `kaya <group> --help` for one group's ow
 
 | Group | Verbs | Covered in |
 | --- | --- | --- |
-| Notes | `note list/get/create/edit/move/delete/export/import` | [Reading](reading.md), [Writing](writing.md) |
+| Notes | `note list/get/create/edit/move/delete/trash/restore/purge/export/import` | [Reading](reading.md), [Writing](writing.md) |
 | Links | `links`, `backlinks` | [Reading](reading.md) |
 | Corpus | `export-all`, `import-all` | [Writing](writing.md) |
 | Configuration | `config set/show/path` | [Configuration](configure.md) |

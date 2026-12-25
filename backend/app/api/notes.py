@@ -39,8 +39,9 @@ from http import HTTPStatus
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.api.concurrency import enforce_precondition
 from app.api.paging import (
@@ -51,7 +52,7 @@ from app.api.paging import (
     decode_cursor,
     encode_cursor,
 )
-from app.api.refs import NoteFromRef, WritableNoteFromRef
+from app.api.refs import AnyStateWritableNoteFromRef, NoteFromRef, WritableNoteFromRef
 from app.api.schemas import (
     FolderMove,
     FolderMoved,
@@ -62,6 +63,8 @@ from app.api.schemas import (
     NoteUpdate,
     NoteVersionList,
     NoteVersionRead,
+    TrashedNoteRead,
+    TrashList,
 )
 from app.api.search import SearchTerm
 from app.auth import (
@@ -70,6 +73,7 @@ from app.auth import (
     Principal,
     error_body,
     get_principal,
+    notes_in_trash,
     notes_matching,
     notes_visible_to,
     notes_with_paths,
@@ -225,6 +229,32 @@ def list_notes(
             next_cursor = encode_cursor(term, float(last_rank), last.id)
         response.headers["X-Next-Cursor"] = next_cursor
     return NoteList(notes=[NoteRead.of(note) for note in notes], next_cursor=next_cursor)
+
+
+@router.get("/notes/trash", summary="List the caller's trashed notes, newest-trashed first")
+def list_trash(
+    principal: CurrentPrincipal,
+    session: DbSession,
+    response: Response,
+    limit: PageLimit = DEFAULT_LIMIT,
+    cursor: PageCursor = None,
+) -> TrashList:
+    """KAY-139: the notes the caller deleted (or could read and a collaborator deleted), paged like
+    ``GET /notes`` with the same default and cap. Declared **before** ``/notes/{ref}`` so ``trash``
+    is not parsed as a ref. ``deleted_at DESC, id DESC``; the cursor is scoped to the trash."""
+    statement = notes_in_trash(principal).order_by(Note.deleted_at.desc(), Note.id.desc())
+    if cursor is not None:
+        key, last_id = decode_cursor(cursor, None, "trash")
+        statement = statement.where(after_key(Note.deleted_at, key, last_id))
+    notes = list(session.scalars(statement.limit(limit + 1)))
+    next_cursor = None
+    if len(notes) > limit:
+        notes = notes[:limit]
+        next_cursor = encode_cursor(None, notes[-1].deleted_at, notes[-1].id, "trash")
+        response.headers["X-Next-Cursor"] = next_cursor
+    return TrashList(
+        notes=[TrashedNoteRead.model_validate(note) for note in notes], next_cursor=next_cursor
+    )
 
 
 @router.get("/notes/{ref}", summary="Read one note by NOTE-n or by id")
@@ -422,14 +452,65 @@ def check_format(note: NoteFromRef) -> FormatCheck:
     "/notes/{ref}",
     status_code=status.HTTP_204_NO_CONTENT,
     response_class=Response,
-    summary="Delete a note",
+    summary="Move a note to the trash",
 )
 def delete_note(note: WritableNoteFromRef, session: DbSession) -> Response:
-    """Delete the note. `204`, no body — there is nothing left to describe.
+    """Move the note to the trash (KAY-139). `204`, no body.
 
-    The ref is **not** returned to the sequence. Refs are never reused (ADR 0008), so a later
-    ``GET NOTE-12`` for a deleted note is a `404` forever rather than somebody else's note.
+    A **soft** delete: the row keeps its ref, versions and link edges, and every other route now
+    answers `404` for it until ``POST /notes/{ref}/restore``. ``updated_at`` is deliberately left
+    alone (``flag_modified`` puts the unchanged value in the ``UPDATE``, which stops the column's
+    ``onupdate`` firing): trashing is not a body write and the concurrency token (ADR 0009) must not
+    move for it. ``DELETE /notes/{ref}/purge`` is the only hard delete.
+
+    The ref is never reused either way (ADR 0008).
     """
+    note.deleted_at = func.now()
+    flag_modified(note, "updated_at")
+    session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+def _require_in_trash(note: Note) -> None:
+    if note.deleted_at is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=error_body(
+                "note_not_in_trash",
+                f"{note.ref} is not in the trash; restore and purge need a trashed note",
+            ),
+        )
+
+
+@router.post("/notes/{ref}/restore", summary="Restore a note from the trash")
+def restore_note(note: AnyStateWritableNoteFromRef, session: DbSession) -> NoteRead:
+    """Take a trashed note out of the trash, as it was: same ref, id, body, ``updated_at``,
+    versions and link edges (none were touched). `409 note_not_in_trash` for a live note.
+
+    Other notes' still-unresolved ``[[Title]]`` links to this title are resolved now
+    (``resolve_pending_note_links``), because the title was invisible to resolution while trashed.
+    """
+    _require_in_trash(note)
+    note.deleted_at = None
+    flag_modified(note, "updated_at")
+    session.flush()
+    resolve_pending_note_links(session, note)
+    session.commit()
+    session.refresh(note)
+    return NoteRead.of(note)
+
+
+@router.delete(
+    "/notes/{ref}/purge",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    summary="Permanently delete a trashed note",
+)
+def purge_note(note: AnyStateWritableNoteFromRef, session: DbSession) -> Response:
+    """The only hard delete: the row, its versions, links and attachment rows go, and cannot come
+    back. Refuses a live note (`409 note_not_in_trash`), so a purge is always a second, explicit
+    step after the delete. The ref is never reused (ADR 0008)."""
+    _require_in_trash(note)
     session.delete(note)
     session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

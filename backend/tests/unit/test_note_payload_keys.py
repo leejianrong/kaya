@@ -56,7 +56,7 @@ reader needs, namely which container a note is in and therefore what its ``path`
 It replaced ``team_id`` (ADR 0011), which this list carried from `KAN-1086` until the team model
 was superseded."""
 
-NOT_ON_THE_WIRE = {"owner_id", "search_vector"}
+NOT_ON_THE_WIRE = {"owner_id", "search_vector", "deleted_at"}
 """Columns of ``note`` deliberately kept out of the payload, each for a reason written down in
 ``app/models/note.py``. A new name appearing here is a decision; a new name appearing *only* in
 the table is an oversight, and the third test is the difference between them."""

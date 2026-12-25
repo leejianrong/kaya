@@ -119,6 +119,10 @@ These have tests; you will meet them as a failing build otherwise. Full accounts
   `tests/unit/test_no_unscoped_note_query.py` checks it at the AST/statement level. A *single*-note
   fetch is deliberately unscoped (so `authorize_note` can tell 404 from 403). `note_link` has no
   owner column, so any query touching it must constrain `source_note_id`.
+- **A trashed note (`note.deleted_at`, KAY-139) is a `404` everywhere but restore/purge.** Lists go
+  through `notes_visible_to` (live only) or `notes_in_trash`; the ref resolver hides trashed notes
+  unless a route opts in (`AnyStateWritableNoteFromRef`); link lookups skip them but keep the edges.
+  Trash/restore never move `updated_at`. A new note query must say which of the two it wants.
 - **`note.search_vector` is Postgres-generated (`Computed(..., persisted=True)`) and nothing else may
   write it.** It is `deferred` and absent from `NoteRead` (a pinned key-list test). Alembic
   autogenerate does *not* diff a generated column's expression: deleting just the `Computed(...)`

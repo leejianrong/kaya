@@ -212,12 +212,22 @@ def notes_visible_to(principal: Principal) -> Select[tuple[Note]]:
     pandan. ``tests/unit/test_no_unscoped_note_query.py`` accepts exactly this shape and nothing
     wider. ``Note`` still reaches a ``select()`` in this module and nowhere else under ``app/``.
     """
-    return select(Note).where(
-        or_(
-            and_(Note.workspace_id.is_(None), Note.owner_id == principal.id),
-            Note.workspace_id.in_(visible_workspace_ids(principal)),
-        )
+    return select(Note).where(_readable_by(principal), Note.deleted_at.is_(None))
+
+
+def _readable_by(principal: Principal) -> ColumnElement[bool]:
+    return or_(
+        and_(Note.workspace_id.is_(None), Note.owner_id == principal.id),
+        Note.workspace_id.in_(visible_workspace_ids(principal)),
     )
+
+
+def notes_in_trash(principal: Principal) -> Select[tuple[Note]]:
+    """KAY-139: the trashed notes the caller could read, and no others. The one list query that
+    wants ``deleted_at IS NOT NULL``; every other list goes through ``notes_visible_to``, which
+    wants the opposite, so a trashed note never appears in a normal read and a live one never in the
+    trash. Same visibility clause, so scoping is not restated."""
+    return select(Note).where(_readable_by(principal), Note.deleted_at.is_not(None))
 
 
 def in_container(note: Note) -> ColumnElement[bool]:
@@ -250,7 +260,11 @@ def notes_with_paths(principal: Principal, workspace_id: int | None) -> Select[t
             Note.workspace_id == workspace_id,
             Note.workspace_id.in_(writable_workspace_ids(principal)),
         )
-    return select(Note).where(scope).options(load_only(Note.id, Note.path))
+    return (
+        select(Note)
+        .where(scope, Note.deleted_at.is_(None))
+        .options(load_only(Note.id, Note.path))
+    )
 
 
 SEARCH_CONFIG = "english"
@@ -348,7 +362,9 @@ def notes_titled(source: Note, titles: Iterable[str]) -> Select[tuple[str, int]]
     a ``Principal`` because the note being reconciled has already passed ``authorize_note``, and
     manufacturing a ``Principal`` to satisfy a signature would be the tail wagging the dog.
     """
-    return select(Note.title, Note.id).where(in_container(source), Note.title.in_(titles))
+    return select(Note.title, Note.id).where(
+        in_container(source), Note.title.in_(titles), Note.deleted_at.is_(None)
+    )
 
 
 def note_ids_in_container(source: Note) -> Select[tuple[int]]:
@@ -469,6 +485,9 @@ def notes_named_by_id(source: Note, note_ids: Iterable[int]) -> Select[tuple[int
     ``resolved_id`` is not a ``ForeignKey`` and nothing in the schema stops a row from naming a note
     in another container, which can happen legitimately once a note moves between them. A row this
     statement declines to answer for renders as an unresolved link, which is also the right answer
-    for a ``resolved_id`` pointing at a note that has since been **deleted**.
+    for a ``resolved_id`` pointing at a note that has since been **deleted** or **trashed**
+    (KAY-139: the edge is kept, so restoring the note makes the link resolve again).
     """
-    return select(Note.id, Note.ref, Note.title).where(in_container(source), Note.id.in_(note_ids))
+    return select(Note.id, Note.ref, Note.title).where(
+        in_container(source), Note.id.in_(note_ids), Note.deleted_at.is_(None)
+    )

@@ -17,6 +17,8 @@ import type {
   NoteUpdate,
   NoteVersion,
   NoteVersionList,
+  TrashList,
+  TrashedNote,
 } from './types'
 
 type Options = Pick<RequestOptions, 'signal' | 'fetchImpl'>
@@ -212,7 +214,33 @@ export function restoreVersion(
   return updateNote(ref, { body, if_updated_at: ifUpdatedAt }, options)
 }
 
-/** Delete the note. `204`, no body. The ref is never reused (ADR 0008). */
+/**
+ * Every trashed note, newest-trashed first (KAY-139), following the cursor like `listNotes`.
+ * The first request is the plain one; continuations ask for the largest page.
+ */
+export async function listTrash(options: Options = {}): Promise<TrashedNote[]> {
+  const notes: TrashedNote[] = []
+  let cursor: string | null = null
+  do {
+    const query: string = cursor === null ? '' : `?limit=${PAGE_SIZE}&cursor=${encodeURIComponent(cursor)}`
+    const payload: TrashList = await apiRequest<TrashList>(`notes/trash${query}`, options)
+    notes.push(...payload.notes)
+    cursor = payload.next_cursor ?? null
+  } while (cursor !== null)
+  return notes
+}
+
+/** Take a note out of the trash, as it was (same ref, body, `updated_at`, links, history). */
+export function restoreNote(ref: string, options: Options = {}): Promise<Note> {
+  return apiRequest<Note>(`${notePath(ref)}/restore`, { ...options, method: 'POST' })
+}
+
+/** Permanently delete a trashed note. `204`; a note that is not in the trash is a `409`. */
+export async function purgeNote(ref: string, options: Options = {}): Promise<void> {
+  await apiRequest<null>(`${notePath(ref)}/purge`, { ...options, method: 'DELETE' })
+}
+
+/** Move the note to the trash (KAY-139: `DELETE` no longer removes it). `204`, no body. */
 export async function deleteNote(ref: string, options: Options = {}): Promise<void> {
   await apiRequest<null>(notePath(ref), { ...options, method: 'DELETE' })
 }
