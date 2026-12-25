@@ -100,7 +100,10 @@ name = "kaya-client"
 # 0.21.0 — KAY-174 (ADR 0017): `create_note(workspace_id=...)` replaces `team_id` (ADR 0011's teams are
 # superseded), and a note payload carries `workspace_id` where it carried `team_id`. Breaking for a
 # caller that passed `team_id`, so a minor bump while 0.x.
-version = "0.22.0"
+# 0.23.0 — KAY-175 (ADR 0017): `list_workspaces`, `get_workspace`, `create_workspace`,
+# `delete_workspace`, `list_members`, `add_member`, `set_member_role`, `remove_member`. Additive
+# but behavioural (new request paths and payloads), so a minor bump.
+version = "0.23.0"
 description = "The shared core for kaya: the API client and the one payload-shaping seam"
 readme = "README.md"
 license = "Apache-2.0"
