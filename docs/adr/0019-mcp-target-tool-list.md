@@ -1,6 +1,6 @@
 # ADR 0019 — The MCP target tool list, set by what the workflow needs
 
-- **Status:** Proposed (KAY-218; Jian to accept)
+- **Status:** Accepted (Jian, 2026-12-29; KAY-218)
 - **Date:** 2026-12-25
 - **Deciders:** Jian
 - **Context source:** the Phase 0 review (note `reviews/phase-0-kaya`, ADR 0018, which keeps the hosted
