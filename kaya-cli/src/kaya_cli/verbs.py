@@ -133,6 +133,9 @@ FORMAT = "format"
 HISTORY = "history"
 DIFF = "diff"
 DELETE = "delete"
+TRASH = "trash"
+RESTORE = "restore"
+PURGE = "purge"
 EXPORT = "export"
 IMPORT = "import"
 
@@ -236,8 +239,11 @@ def _note_list(client: KayaClient, args: Namespace) -> Payload:
     always made. A present value, blank or not, goes to the client untouched: what a blank search
     term means is `app/api/search.py`'s decision, not this adapter's, and it comes back as an
     `ApiError` `render` already knows how to print.
+
+    KAY-140: ``--limit``/``--cursor`` are forwarded the same way and the page's ``next_cursor``
+    comes back on the payload. One page per call, as `kaya_client` documents; the CLI loops nowhere.
     """
-    return client.list_notes(args.q)
+    return client.list_notes(args.q, cursor=args.cursor, limit=args.limit)
 
 
 def _note_get(client: KayaClient, args: Namespace) -> Payload:
@@ -288,6 +294,19 @@ def _note_diff(client: KayaClient, args: Namespace) -> Payload:
 
 def _note_delete(client: KayaClient, args: Namespace) -> Payload:
     return client.delete_note(args.ref)
+
+
+def _note_trash(client: KayaClient, args: Namespace) -> Payload:
+    """`note trash`: the trashed notes, one page (KAY-139), paged like `note list`."""
+    return client.list_trash(cursor=args.cursor, limit=args.limit)
+
+
+def _note_restore(client: KayaClient, args: Namespace) -> Payload:
+    return client.restore_note(args.ref)
+
+
+def _note_purge(client: KayaClient, args: Namespace) -> Payload:
+    return client.purge_note(args.ref)
 
 
 def _note_export(client: KayaClient, args: Namespace) -> Payload:
@@ -422,6 +441,9 @@ VERBS: Mapping[tuple[str | None, str | None], Verb] = {
     (NOTE, HISTORY): _note_history,
     (NOTE, DIFF): _note_diff,
     (NOTE, DELETE): _note_delete,
+    (NOTE, TRASH): _note_trash,
+    (NOTE, RESTORE): _note_restore,
+    (NOTE, PURGE): _note_purge,
     (NOTE, EXPORT): _note_export,
     (NOTE, IMPORT): _note_import,
     (LINKS, None): _links,

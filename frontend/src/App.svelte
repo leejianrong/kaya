@@ -16,6 +16,7 @@
   import RightRail from './components/RightRail.svelte'
   import Sidebar from './components/Sidebar.svelte'
   import Settings from './components/Settings.svelte'
+  import TrashView from './components/TrashView.svelte'
   import Tokens from './components/Tokens.svelte'
   import { ApiError } from './lib/api'
   import { clearToken, credentialState } from './lib/auth'
@@ -321,6 +322,19 @@ import { watchViewport } from './lib/viewport'
    * unsaved changes to a note that, by the time the question would be asked, no longer exists to save
    * them to — the two-click Delete already was the deliberate act this guard exists to gate.
    */
+  /**
+   * `TrashView`'s `onrestored` (KAY-139): the note is live again, so the list is re-read (it holds
+   * the whole corpus, and the restored note belongs in it) and the note is opened.
+   */
+  async function trashRestored(ref: string): Promise<void> {
+    navigate(routeHref({ name: 'note', ref }))
+    try {
+      notes = await listNotes({})
+    } catch (error) {
+      absorb(error)
+    }
+  }
+
   function noteDeleted(ref: string): void {
     notes = notes.filter((found) => found.ref !== ref)
     editorDirty = false
@@ -1022,6 +1036,9 @@ import { watchViewport } from './lib/viewport'
           <!-- KAN-1050: read-only, so it takes no note-lifecycle callbacks — `onexpired` is the one
                failure it cannot absorb itself, for the same reason `BacklinksPanel`'s cannot. -->
           <GraphView onexpired={discard} />
+        {:else if route.name === 'trash'}
+          <!-- KAY-139: reads and writes the trash only; a restore is reported through `onrestored`. -->
+          <TrashView onrestored={trashRestored} onexpired={discard} />
         {:else if route.name === 'settings'}
           <!-- KAN-1815: reads and writes one resource (`/api/v1/preferences`), no note-lifecycle
                callbacks, for the same reason `PandanConnect` below has none. -->

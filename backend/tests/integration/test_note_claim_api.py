@@ -176,6 +176,9 @@ def test_reclaiming_a_deleted_notes_ref_gives_it_back(client: Any) -> None:
 
     deleted = client.delete(f"{NOTES}/{ref}", headers=auth())
     assert deleted.status_code == 204, deleted.text
+    # KAY-139: a trashed note still holds its ref; only a purge frees it for a claim.
+    assert claim(client, ref, title="x").status_code == 409
+    assert client.delete(f"{NOTES}/{ref}/purge", headers=auth()).status_code == 204
 
     # The exported front matter is title/body/path; the ref comes back from the file's own
     # `kaya_ref` line and is what kaya-client sends as the URL, per `app/api/note_claim.py`.
@@ -348,6 +351,7 @@ def test_claiming_a_ref_behind_the_sequence_does_not_move_it_backward(
         create(client, title="filler")
     deleted = client.delete(f"{NOTES}/{early['ref']}", headers=auth())
     assert deleted.status_code == 204
+    assert client.delete(f"{NOTES}/{early['ref']}/purge", headers=auth()).status_code == 204
 
     with engine.connect() as connection:
         before = connection.execute(SEQUENCE_LAST_VALUE).scalar_one()

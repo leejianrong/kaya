@@ -75,6 +75,21 @@ class NoteRead(BaseModel):
         return cls.model_validate(note)
 
 
+class TrashedNoteRead(NoteRead):
+    """A note in the trash (KAY-139): a ``NoteRead`` plus when it was trashed. A separate type so
+    the pinned ``NoteRead`` key list (every live read) does not grow a field that is ``null``
+    everywhere but the trash."""
+
+    deleted_at: datetime
+
+
+class TrashList(BaseModel):
+    """``GET /notes/trash``: same envelope and paging as ``NoteList``, newest-trashed first."""
+
+    notes: list[TrashedNoteRead]
+    next_cursor: str | None = None
+
+
 class NoteList(BaseModel):
     """The list envelope, named rather than bare.
 
@@ -83,12 +98,12 @@ class NoteList(BaseModel):
     per-verb and its skill needed a table to document which verb returned what.
 
     What is deliberately *not* here: ``summary``, which ADR 0004 §Decision attaches inside
-    ``render()`` after truncation and is therefore V2a/V2b's; and ``next_cursor``, which needs a
-    paging parameter no card has asked for yet. Both are additive to this object when they arrive,
-    which is the reason for wrapping the array in the first place.
+    ``render()`` after truncation and is therefore V2a/V2b's. ``next_cursor`` arrived with KAY-140:
+    ``null`` on the last page, and always ``null`` for the non-paged `/backlinks` that reuse this.
     """
 
     notes: list[NoteRead]
+    next_cursor: str | None = None
 
 
 class NoteCreate(BaseModel):

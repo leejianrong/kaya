@@ -278,6 +278,10 @@ def test_deleting_a_note_removes_its_note_link_rows(client: Any, engine: Any) ->
 
     deleted = client.delete(f"{NOTES}/{created['ref']}", headers=auth())
     assert deleted.status_code == 204
+    assert links_of(engine, created["id"]) != [], "KAY-139: a trashed note keeps its edges"
+
+    purged = client.delete(f"{NOTES}/{created['ref']}/purge", headers=auth())
+    assert purged.status_code == 204
 
     assert links_of(engine, created["id"]) == []
 

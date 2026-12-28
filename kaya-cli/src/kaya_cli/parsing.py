@@ -134,6 +134,8 @@ ADR 0011's `--team`."""
 API_URL_FLAG = "--api-url"
 TOKEN_FLAG = "--token"
 QUERY_FLAG = "--q"
+CURSOR_FLAG = "--cursor"
+LIMIT_FLAG = "--limit"
 OUT_FLAG = "--out"
 """R12's single-note export flag: ``--out`` names the destination file for `note export`. The
 corpus verbs (`export-all`, `import-all`) take a plain positional directory instead — see

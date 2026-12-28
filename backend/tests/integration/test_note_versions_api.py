@@ -186,6 +186,10 @@ def test_deleting_a_note_removes_its_note_version_rows(client: Any, engine: Any)
 
     deleted = client.delete(f"{NOTES}/{created['ref']}", headers=auth())
     assert deleted.status_code == 204
+    assert len(versions_of(engine, created["id"])) == 2, "KAY-139: a trashed note keeps its history"
+
+    purged = client.delete(f"{NOTES}/{created['ref']}/purge", headers=auth())
+    assert purged.status_code == 204
 
     assert versions_of(engine, created["id"]) == []
 

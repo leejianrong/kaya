@@ -101,3 +101,14 @@ With [ADR 0017](0017-workspaces-and-the-access-ladder.md), a note is either pers
 workspace (`note.workspace_id`), and its `path` is meaningful only inside that container. Folders are
 still derived from `path`, with no folder table. A folder rename rewrites paths within one container, and
 moving a note to another container is a separate, permission-checked operation, never a `PATCH path`.
+
+## Amendment (2026-12-25, KAY-139): a trashed note keeps its ref
+
+`DELETE /notes/{ref}` is now a soft delete (`note.deleted_at`). A trashed note keeps its `id`, `ref`,
+versions and link edges; every ref route answers `404` for it (identical to a note that never existed),
+and only `restore` and `purge` (`AnyStateWritableNoteFromRef` in `refs.py`) resolve it. **Restore returns
+the same ref**, so a bookmark or `[[NOTE-12]]` works again; link edges are never rewritten, they merely
+resolve to nothing while the target is trashed (`notes_named_by_id`, `notes_titled` and `notes_visible_to`
+filter it). Refs are still never reused: a purge deletes the row for good and the sequence does not
+rewind. A trashed note still *holds* its ref, so claiming it (`PUT /notes/{ref}`) is a `409 ref_taken`
+until it is purged.

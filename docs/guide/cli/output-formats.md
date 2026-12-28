@@ -38,6 +38,23 @@ $ kaya note list --q "no such term"
 no notes
 ```
 
+## Paging
+
+`note list` returns one page: 50 notes by default, `--limit N` for 1 to 200. When more remain, the
+last line (and a `next_cursor` key under `json`/`toon`) carries a cursor; pass it back with the same
+`--q` to continue:
+
+```console
+$ kaya note list --limit 2
+NOTE-12  Groceries  home/groceries.md
+NOTE-3   Reading    inbox/reading.md
+
+2 notes
+
+next_cursor: eyJxIjpudWxsLCJrIjpbIjIwMjYtMDktMDVUMDQ6MTI6MDMrMDA6MDAiLDEyXX0
+$ kaya note list --limit 2 --cursor eyJxIjpudWxsLCJrIjpbIjIwMjYtMDktMDVUMDQ6MTI6MDMrMDA6MDAiLDEyXX0
+```
+
 ## json
 
 ```console
