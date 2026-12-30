@@ -212,7 +212,8 @@ export const NAV_DESTINATIONS: readonly NavDestination[] = [
       r.name === "settings" ||
       r.name === "tokens" ||
       r.name === "pandan" ||
-      r.name === "trash",
+      r.name === "trash" ||
+      r.name === "workspaces",
   },
 ];
 

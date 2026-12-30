@@ -42,6 +42,7 @@
     query = '',
     placeholders = [],
     contextFolder = '',
+    canWrite = true,
     onsearch = () => {},
     oncreate = () => {},
     onfolder = () => {},
@@ -59,6 +60,9 @@
     placeholders?: string[]
     /** The "current folder" for a new note or folder, `''` for the top level. */
     contextFolder?: string
+    /** The caller may write in this container (ADR 0017): `false` (a viewer) removes every create,
+     *  move and rename affordance rather than disabling it. */
+    canWrite?: boolean
     /** Fired with the trimmed term on submit, and with `''` when the search is cleared. */
     onsearch?: (term: string) => void
     /** KAY-166's "New note", optionally in a folder (the row menu's "New note here"). */
@@ -452,6 +456,9 @@
   let renameDone = false
 
   function startRename(kind: 'note' | 'folder', id: string): void {
+    if (!canWrite) {
+      return
+    }
     renameDone = false
     renameError = ''
     renaming = { kind, id }
@@ -624,7 +631,7 @@
         startRename(kind, id)
         return
       }
-      if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+      if (canWrite && (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))) {
         const anchor = row.closest('li')?.querySelector<HTMLElement>(':scope > .more')
         if (anchor) {
           event.preventDefault()
@@ -633,7 +640,7 @@
         return
       }
     }
-    if (event.key.toLowerCase() !== 'n' || event.ctrlKey || event.metaKey || event.altKey) {
+    if (!canWrite || event.key.toLowerCase() !== 'n' || event.ctrlKey || event.metaKey || event.altKey) {
       return
     }
     event.preventDefault()
@@ -669,6 +676,7 @@
 {/snippet}
 
 {#snippet moreButton(kind: 'note' | 'folder', id: string, name: string)}
+  {#if canWrite}
   <button
     type="button"
     class="more"
@@ -681,6 +689,7 @@
   >
     <NavIcon name="more" size={20} />
   </button>
+  {/if}
 {/snippet}
 
 {#snippet noteRow(note: Note, secondary: string, depth: number)}
@@ -698,10 +707,10 @@
         style:padding-left={inset(depth)}
         data-row="note"
         data-id={note.ref}
-        draggable={!coarse && !searching && !loading}
+        draggable={canWrite && !coarse && !searching && !loading}
         ondragstart={(event) => dragStart(event, note)}
         ondragend={dragEnd}
-        ondblclick={() => startRename('note', note.ref)}
+        ondblclick={() => canWrite && startRename('note', note.ref)}
         onclick={(event) => interceptClick(event, `/notes/${note.ref}`)}
       >
         <span class="title">{label(note)}</span>
@@ -785,6 +794,7 @@
 <nav class="sidebar" aria-label="Notes" bind:this={navEl} onkeydown={treeKeydown}>
   <!-- KAY-166: a tonal button; the note is created immediately, see `oncreate`. KAY-168 adds the
        new-folder button beside it. -->
+  {#if canWrite}
   <div class="create">
     <button type="button" class="new-note" onclick={() => oncreate()} data-testid="new-note-button">
       <NavIcon name="add" size={20} />
@@ -802,6 +812,7 @@
       <NavIcon name="new-folder" size={22} />
     </button>
   </div>
+  {/if}
 
   <!--
     KAN-559's search box. `--q` on the client is one flag and one input here, and it stays that
