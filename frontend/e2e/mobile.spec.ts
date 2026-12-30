@@ -90,16 +90,17 @@ test('the phone layout: list and note are separate screens under a bottom nav', 
     await expect(page).toHaveURL(/\/$/)
     await expect(page.getByTestId('search-input')).toBeVisible()
 
-    // Settings links to Tokens and the pandan connection (both still routes of their own).
+    // Settings is a category list on a phone; Tokens and the pandan connection are still routes of
+    // their own, reached from it (KAY-207).
     await page.getByTestId('nav-item-settings').click()
-    await expect(page.getByTestId('settings-page')).toBeVisible()
+    await expect(page.getByTestId('settings-categories')).toBeVisible()
     await noHorizontalScroll(page)
-    await page.getByTestId('settings-tokens').click()
+    await page.getByTestId('settings-category-tokens').click()
     await expect(page).toHaveURL(/\/tokens$/)
     await noHorizontalScroll(page)
     await expect(page.getByTestId('nav-item-settings')).toHaveAttribute('aria-current', 'page')
     await page.goBack()
-    await page.getByTestId('settings-pandan').click()
+    await page.getByTestId('settings-category-pandan').click()
     await expect(page).toHaveURL(/\/pandan$/)
     await noHorizontalScroll(page)
   } finally {
