@@ -335,3 +335,27 @@ def test_a_note_nobody_links_to_is_the_notes_zero_state() -> None:
         payload = client.backlinks("NOTE-12")
 
     assert render(payload, fmt="human") == "no notes\n\nhelp: kaya note create <title>"
+
+
+# --- mentions: the notes citing a card or epic (KAY-217, ADR 0021) -----------------------------
+
+
+def test_mentions_calls_the_mentions_route_and_returns_a_note_collection() -> None:
+    handler = responder(200, NOTE_LIST_BODY)
+    with client_over(handler) as client:
+        mentions = client.mentions("KAN-12")
+    with client_over(responder(200, NOTE_LIST_BODY)) as client:
+        listed = client.list_notes()
+
+    assert [(r.method, r.url.raw_path.decode()) for r in handler.seen] == [
+        ("GET", "/api/v1/mentions/KAN-12")
+    ]
+    assert mentions == listed, "the same note payload as a plain list, so every format works"
+
+
+def test_mentions_percent_encodes_the_target_as_one_segment() -> None:
+    handler = responder(200, NOTE_LIST_BODY)
+    with client_over(handler) as client:
+        client.mentions("a/b?c#d")
+
+    assert handler.seen[0].url.raw_path.decode() == "/api/v1/mentions/a%2Fb%3Fc%23d"

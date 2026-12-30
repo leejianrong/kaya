@@ -213,6 +213,7 @@ TREE_COLUMNS = ("path", "kind", "ref", "notes")
 
 LINKS_SEGMENT = "/links"
 BACKLINKS_SEGMENT = "/backlinks"
+MENTIONS_PATH = "/api/v1/mentions"
 """KAN-566's two sub-resources of a note, appended to ``_note_path``'s single encoded segment.
 
 Written as suffixes rather than as two more path templates so that every ref-taking method still
@@ -883,6 +884,23 @@ class KayaClient:
         The order is the API's ``updated_at DESC, id DESC``, the same one `list_notes` documents.
         """
         body = self._request("GET", f"{self._note_path(ref)}{BACKLINKS_SEGMENT}")
+        return Payload.collection(
+            noun=NOTE_NOUN,
+            envelope_key=NOTE_ENVELOPE,
+            records=body.get(NOTE_ENVELOPE, []),
+            columns=NOTE_LIST_COLUMNS,
+            prose_fields=NOTE_PROSE_FIELDS,
+        )
+
+    def mentions(self, target: str) -> Payload:
+        """``GET /api/v1/mentions/{target}`` — the notes whose body cites a Pandan card or epic
+        (``KAN-12``, ``EPIC-3``; KAY-217, ADR 0021).
+
+        A note collection like ``backlinks``, answered from kaya's own tables with no pandan call.
+        ``target`` is sent as one encoded path segment and judged by the API (``422
+        invalid_card_ref``), so there is still exactly one parser of what a card ref is.
+        """
+        body = self._request("GET", f"{MENTIONS_PATH}/{quote(target, safe='')}")
         return Payload.collection(
             noun=NOTE_NOUN,
             envelope_key=NOTE_ENVELOPE,

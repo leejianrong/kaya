@@ -629,6 +629,17 @@ def _add_link_verbs(commands, flags: argparse.ArgumentParser) -> None:
     )
     backlinks.add_argument("ref", help=REF_HELP)
 
+    mentions = commands.add_parser(
+        verbs.MENTIONS,
+        parents=[flags],
+        help="list the notes that cite a Pandan card or epic",
+        description=(
+            "List the notes whose body contains [[KAN-12]] or [[EPIC-3]], among notes you can "
+            "read. Answered from kaya's own database, so it works with pandan down."
+        ),
+    )
+    mentions.add_argument("target", help="a card or epic reference, e.g. KAN-12 or EPIC-3")
+
 
 ROLE_CHOICES = ("viewer", "editor", "owner")
 """ADR 0017's three roles, for `--help` and an early usage error. The API owns the rule

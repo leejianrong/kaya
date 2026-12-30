@@ -115,7 +115,8 @@ name = "kaya-client"
 # 0.30.0 — KAY-220 (ADR 0019): `note_outline`, `edit_section`, `append_to_note`, `get_note(section=)`;
 # the pure heading/section text lives in `kaya_client.sections`.
 # 0.31.0 — KAY-221 (ADR 0019): `restore_version` (an earlier body back as a new version).
-version = "0.31.0"
+# 0.32.0 — KAY-217 (ADR 0021): `mentions(target)`, the notes citing a Pandan card or epic.
+version = "0.32.0"
 description = "The shared core for kaya: the API client and the one payload-shaping seam"
 readme = "README.md"
 license = "Apache-2.0"

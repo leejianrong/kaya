@@ -146,6 +146,7 @@ IMPORT = "import"
 
 LINKS = "links"
 BACKLINKS = "backlinks"
+MENTIONS = "mentions"
 
 EXPORT_ALL = "export-all"
 IMPORT_ALL = "import-all"
@@ -413,6 +414,11 @@ def _backlinks(client: KayaClient, args: Namespace) -> Payload:
     return client.backlinks(args.ref)
 
 
+def _mentions(client: KayaClient, args: Namespace) -> Payload:
+    """`kaya mentions <KAN-12>`: the notes citing a Pandan card or epic (KAY-217)."""
+    return client.mentions(args.target)
+
+
 def _workspaces(client: KayaClient, _args: Namespace) -> Payload:
     return client.list_workspaces()
 
@@ -578,6 +584,7 @@ VERBS: Mapping[tuple[str | None, str | None], Verb] = {
     (NOTE, IMPORT): _note_import,
     (LINKS, None): _links,
     (BACKLINKS, None): _backlinks,
+    (MENTIONS, None): _mentions,
     (EXPORT_ALL, None): _export_all,
     (IMPORT_ALL, None): _import_all,
     (WORKSPACES, None): _workspaces,

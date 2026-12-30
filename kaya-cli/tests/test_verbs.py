@@ -343,6 +343,7 @@ def test_the_published_verb_set_is_pinned() -> None:
         ("context", "print"),
         ("links", None),
         ("backlinks", None),
+        ("mentions", None),
         ("export-all", None),
         ("import-all", None),
         ("workspaces", None),
