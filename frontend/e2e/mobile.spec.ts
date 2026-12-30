@@ -278,6 +278,8 @@ test('the sidebar drawer: opens from the round button, switches panel, closes by
     // A leftward swipe on the drawer closes it.
     await toggle.tap()
     await expect(drawer).toBeVisible()
+    // Let the slide-in land: a touch that starts mid-slide may begin on the scrim instead.
+    await expect.poll(async () => Math.round((await drawer.boundingBox())!.x)).toBe(0)
     const cdp = await page.context().newCDPSession(page)
     const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x: number, y: number) =>
       cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })

@@ -1846,6 +1846,12 @@ import { watchViewport } from './lib/viewport'
         env(safe-area-inset-left, 0px);
     }
 
+    /* The list is a drawer here, so a resizer has no edge to sit on. Hiding it also keeps the one
+       frame between a resize and the re-render (old DOM, new CSS) from overflowing sideways. */
+    .shell > :global(.resizer) {
+      display: none;
+    }
+
     .phonebar {
       display: flex;
       grid-area: topbar;
