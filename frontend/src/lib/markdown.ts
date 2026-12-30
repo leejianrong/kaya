@@ -75,6 +75,7 @@ import { Emoji, GFM, parser as commonmark, Subscript, Superscript } from '@lezer
 
 import type { Link } from './types'
 import {
+  cardHref,
   findWikilinkSpans,
   isResolved,
   matchingLink,
@@ -261,7 +262,7 @@ export function renderMarkdown(source: string, options: RenderOptions = {}): Doc
     // Keyed by where the inner `[title]` starts, which is where the parser's `Link` node starts.
     wikilinks.set(span.start + 1, span)
   }
-  const context: Context = { source, links, wikilinks, resolution: options.links }
+  const context: Context = { source, links, wikilinks, resolution: options.links, pandanHref: options.pandanHref ?? null }
 
   for (const child of childrenOf(tree.topNode)) {
     blockInto(child, context, fragment)
@@ -278,6 +279,8 @@ export function renderMarkdown(source: string, options: RenderOptions = {}): Doc
  */
 export interface RenderOptions {
   links?: readonly Link[]
+  /** The pandan origin, so a resolved card chip can link out (KAY-217). `null`/absent: inert chip. */
+  pandanHref?: string | null
 }
 
 interface Context {
@@ -285,6 +288,7 @@ interface Context {
   /** `[[…]]` spans in the source, keyed by the offset of the inner `[` (the `Link` node's start). */
   readonly wikilinks: ReadonlyMap<number, WikilinkSpan>
   readonly resolution: readonly Link[] | undefined
+  readonly pandanHref: string | null
   /** Reference-link definitions, normalised label → raw target. */
   readonly links: Map<string, string>
 }
@@ -698,7 +702,7 @@ function inlineInto(
       if (child.from - 1 > cursor) {
         into.append(textNode(source.slice(cursor, child.from - 1)))
       }
-      into.append(wikilinkElement(span, context.resolution))
+      into.append(wikilinkElement(span, context.resolution, context.pandanHref))
       cursor = child.to + 1
       continue
     }
@@ -736,13 +740,18 @@ const NOTE_REF = /^NOTE-\d+$/
  * - A note link that resolved is an `<a>` to the note's route. No `target`, so the router handles
  *   the click and its unsaved-work guard applies; `PreviewPane` does the routing, this file has no
  *   router. `resolved_ref` is checked against the `NOTE-n` shape before it reaches an `href`.
- * - A card or epic reference that resolved is a chip with no destination, because kaya holds no URL
- *   for a pandan card. Its tooltip carries the column and title as the editor's pill does.
+ * - A card or epic reference that resolved is a chip. With a pandan origin (`cardHref`, KAY-217) it
+ *   is an external anchor to pandan; without one it has no destination. Its tooltip carries the
+ *   column and title as the editor's pill does.
  * - Anything else is an inert `span` marked unresolved, announced as a disabled link.
  *
  * Everything visible is a `Text` node of what was typed between the brackets.
  */
-function wikilinkElement(span: WikilinkSpan, resolution: readonly Link[] | undefined): HTMLElement {
+function wikilinkElement(
+  span: WikilinkSpan,
+  resolution: readonly Link[] | undefined,
+  pandanHref: string | null,
+): HTMLElement {
   const link = resolution === undefined ? undefined : matchingLink(span, resolution)
   const label = span.kind === 'NOTE' ? span.title : span.ref
   const resolved = isResolved(link)
@@ -754,6 +763,15 @@ function wikilinkElement(span: WikilinkSpan, resolution: readonly Link[] | undef
     el.setAttribute('title', wikilinkTooltip(span, link))
     el.append(textNode(label))
     return el
+  }
+  if (resolved && span.kind !== 'NOTE') {
+    const href = cardHref(pandanHref, span.ref)
+    if (href !== null) {
+      const el = anchor(href, [textNode(label)])
+      el.className = 'wikilink resolved card'
+      el.setAttribute('title', wikilinkTooltip(span, link))
+      return el
+    }
   }
   const el = element('span')
   el.setAttribute('title', wikilinkTooltip(span, link))
