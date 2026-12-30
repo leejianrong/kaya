@@ -14,16 +14,19 @@
   const {
     mode,
     windowClass,
+    noteWidth,
     onchange,
   }: {
     mode: NoteMode
     windowClass: WindowClass
+    /** The note column's width, so Split hides when it would be cramped (KAY-179). */
+    noteWidth?: number
     onchange: (next: NoteMode) => void
   } = $props()
 
   const LABELS: Record<NoteMode, string> = { read: 'Read', edit: 'Edit', split: 'Split' }
 
-  const modes = $derived(availableModes(windowClass))
+  const modes = $derived(availableModes(windowClass, noteWidth))
 </script>
 
 <div class="mode-switch" role="group" aria-label="View mode" data-testid="mode-switch">

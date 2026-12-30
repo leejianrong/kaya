@@ -79,19 +79,33 @@ unit-tested without a browser, decide everything; components only consume them.
   width (the one allowance is the 60rem split stack). Do not invent a third breakpoint.
 - **`lib/desktopChrome.ts`** (KAY-197) decides the expanded layout, measured from Obsidian 1.16.2 (NOTE-62,
   which has no ribbon, so kaya has none): `desktopChrome(...)` is true at expanded when signed in and not on
-  `tokens`/`device`, and then the shell has **no topbar and no nav column**. The left sidebar runs the full
+  `device`, and then the shell has **no topbar and no nav column**. The left sidebar runs the full
   height (300px default: `SidebarChrome` top row with the Notes/Graph switcher and the collapse toggle, the
   workspace switcher and list, a footer with the app name and Settings); the note column has `PaneHeader`
   (40px tab bar with one ARIA tab, via `lib/tabs.ts`, then a 40px view header: path breadcrumb, Read/Edit/Split,
   a `...` menu); the right sidebar is the old supporting pane (`RightRail`, 300px); `StatusBar` floats bottom
   right (backlinks, words and characters, mode). A collapsed sidebar is reopened from the tab bar. Medium and
   compact still use the topbar and `NavColumn`. Breadcrumb, counts and tab label are pure helpers there.
-- **`lib/shell.ts`** (`shellRegions`) says which regions render: compact is a bottom nav with the
-  list and the note as separate screens; `supportingSurface` says backlinks/history are a modal
-  bottom sheet on compact (opened by the top bar's Links button) and an on-demand pane on medium
+- **`lib/shell.ts`** (`shellRegions`) says which regions render: compact has **no nav bar** (KAY-209):
+  the list is a drawer over the note (`lib/drawer.ts`, below) and `main` always renders; `tokens` is a Settings
+  page with the list like its siblings (only `device` stands alone); `supportingSurface` says backlinks/history are a modal
+  bottom sheet on compact (opened by the phone bar's Links button) and an on-demand pane on medium
   (below the note) and expanded (beside it), closed by default, open state remembered per class.
+- **`lib/drawer.ts`** (KAY-209, NOTE-62 "Phone") is the compact shell's pure half. `.list-panel` becomes a
+  328px (max 86vw) modal drawer that stays mounted (a search, the open folders and the scroll survive); closed
+  it is off-screen and `inert`, open it is `role="dialog"` and the note, phone bar and scrim sit behind it
+  (`inert` is the focus trap). It is open on `/` and closed by every other route (`drawerOpenOnRoute`), a link
+  tap inside closes it, Escape, the scrim and a leftward swipe (`swipeClosesDrawer`; the panel and all its
+  descendants are `touch-action: pan-y`, since a scroll container ends the inherited value) close it, and the
+  round "Open sidebar" button in the phone bar (`data-testid="open-drawer"`) opens it. Its foot
+  (`DrawerFooter.svelte`) is the Files | Search | Graph pill and the Settings gear, with the desktop
+  switcher's `nav-item-*` test ids: that is where the old bottom bar's destinations went, New note is the
+  explorer toolbar's first button. The phone bar holds the round toggle, `ModeSwitch` and the Links button
+  (the sheet stays a bottom sheet: it holds tabs and lifts above the keyboard, and `e2e/mobile-links-sheet`
+  covers it). Touch targets are >= 44px; the graph's SVG nodes are the known exception. `viewport-fit=cover`
+  is set and `.shell` pads the safe-area insets.
 - **`lib/noteMode.ts`** owns Read | Edit | Split (`ModeSwitch.svelte`). It replaced the Preview
-  toggle, which is gone. Split exists only at `expanded` and is *hidden*, never disabled, below 840;
+  toggle, which is gone. Split exists only at `expanded`, and only while the note column is >= 480px (`SPLIT_MIN_NOTE_PX`, KAY-179: list + pane at 1024 left 140px), and is *hidden*, never disabled, otherwise (the remembered choice is not rewritten);
   expanded opens in Edit, narrower opens a saved note in Read and a just-created one in Edit. The mode
   changes the layout around `EditorPane`, never its mount.
 - **`lib/panels.ts`** owns the side-panel widths (KAY-165): list 200-460 (default 300), pane 240-480
