@@ -11,7 +11,7 @@ Markdown notes that you and your agents work on together. Use kaya in the browse
 
 The web app has Read, Edit and Split modes and also works on a phone, and everything it does goes through one REST API. A note can embed a live board from [pandan](https://github.com/leejianrong/pandan), the kanban sibling in the same suite.
 
-![kaya in Edit mode: a folder tree on the left, a note with wikilinks, a list and a code block in the middle, and its backlinks on the right](docs/images/editor-desktop.png)
+![kaya in Edit mode: a full-height folder-tree sidebar on the left, a tab bar, breadcrumb and Read/Edit/Split switch over a note with wikilinks, a list and a code block, its backlinks on the right and a status bar bottom right](docs/images/editor-desktop.png)
 
 <img src="docs/images/note-phone.png" alt="The same note in Read mode on a 390px-wide phone screen, with a bottom navigation bar" width="300">
 
