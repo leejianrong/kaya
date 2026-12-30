@@ -47,7 +47,18 @@ import uuid
 from collections.abc import Callable
 from datetime import datetime
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, String, func
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    func,
+    true,
+)
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.identity.pat import TOKEN_SCOPES
@@ -124,6 +135,15 @@ class DeviceAuthorization(Base):
     """What the CLI asked for when it created this row (`kaya auth login --scope`). The consent
     screen shows it; approving mints a PAT with exactly this scope — there is no override step,
     unlike pandan's board picker, because there is nothing here for a human to narrow."""
+
+    workspace_allow: Mapped[list[int] | None] = mapped_column(ARRAY(Integer), nullable=True)
+    allow_personal: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=true(), default=True
+    )
+    """ADR 0020 (KAY-176): the narrowing the minted token will carry, same meaning as on
+    `PersonalAccessToken`. Seeded from what the CLI asked for at `/auth/device/code`, then
+    overwritten by what the person chose on the consent screen at approval: the approver's choice is
+    final. An authorization-code row gets it at `/auth/authorize/approve`."""
 
     user_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("kaya_account.id", ondelete="cascade"), nullable=True

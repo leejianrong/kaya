@@ -32,6 +32,7 @@
     denyDeviceAuthorization,
     fetchCurrentUser,
     getAuthorizeInfo,
+    listAccountWorkspaces,
     getDeviceAuthorization,
     githubLoginUrl,
     IdentityError,
@@ -42,6 +43,8 @@
     type TokenScope,
   } from '../lib/identity'
   import { parseScope } from '../lib/tokenPresets'
+  import { UNNARROWED, type Narrowing } from '../lib/tokenNarrowing'
+  import WorkspacePicker from './WorkspacePicker.svelte'
 
   type Phase = 'checking' | 'signed-out' | 'entering-code' | 'loaded' | 'not-found'
   type Mode = 'device' | 'authorize'
@@ -60,6 +63,11 @@
   let authorizeInfo: AuthorizeInfo | null = $state(null)
   let problem: string | null = $state(null)
   let busy = $state(false)
+  /** ADR 0020: the account's workspaces, for the picker. Empty (or a failed read) hides it, since
+   * with nothing but personal notes there is nothing to narrow. */
+  let workspaces: { id: number; name: string }[] = $state([])
+  let narrowing: Narrowing = $state(UNNARROWED)
+  let narrowingValid = $state(true)
 
   function parseAuthorizeParams(params: URLSearchParams): AuthorizeParams | null {
     const clientId = params.get('client_id')
@@ -105,7 +113,21 @@
     return () => abort.abort()
   })
 
+  async function loadWorkspaces(signal?: AbortSignal): Promise<void> {
+    try {
+      workspaces = await listAccountWorkspaces({ signal })
+    } catch {
+      workspaces = []
+    }
+  }
+
+  function narrowed(next: Narrowing, valid: boolean): void {
+    narrowing = next
+    narrowingValid = valid
+  }
+
   async function load(signal?: AbortSignal): Promise<void> {
+    await loadWorkspaces(signal)
     if (mode === 'authorize') {
       if (authorizeParams === null) {
         phase = 'not-found'
@@ -171,11 +193,16 @@
     busy = true
     try {
       if (mode === 'authorize' && authorizeParams) {
-        const result = await approveAuthorize(authorizeParams)
+        const result = await approveAuthorize(
+          workspaces.length > 0 ? { ...authorizeParams, ...narrowing } : authorizeParams,
+        )
         globalThis.location.assign(result.redirect_to)
         return
       }
-      authorization = await approveDeviceAuthorization(userCode.trim())
+      authorization = await approveDeviceAuthorization(
+        userCode.trim(),
+        workspaces.length > 0 ? { narrowing } : {},
+      )
     } catch (error) {
       problem = describe(error)
     } finally {
@@ -253,8 +280,15 @@
         <strong>{authorizeInfo.client_name ?? 'An application'}</strong> wants to connect to your
         kaya account, with <strong>{authorizeInfo.requested_scope}</strong> access to your notes.
       </p>
+      {#if workspaces.length > 0}
+        <WorkspacePicker
+          {workspaces}
+          initial={undefined}
+          onchange={narrowed}
+        />
+      {/if}
       <div class="actions">
-        <button type="button" onclick={approve} disabled={busy} data-testid="approve">
+        <button type="button" onclick={approve} disabled={busy || !narrowingValid} data-testid="approve">
           Approve
         </button>
         <button type="button" onclick={deny} disabled={busy} data-testid="deny">Deny</button>
@@ -271,8 +305,23 @@
           A terminal is asking to sign in as you, with
           <strong>{authorization.requested_scope}</strong> access to your notes.
         </p>
+        {#if workspaces.length > 0}
+          <WorkspacePicker
+            {workspaces}
+            initial={{
+              workspace_allow: authorization.workspace_allow ?? null,
+              allow_personal: authorization.allow_personal ?? true,
+            }}
+            onchange={narrowed}
+          />
+        {/if}
         <div class="actions">
-          <button type="button" onclick={approve} disabled={busy} data-testid="approve">
+          <button
+            type="button"
+            onclick={approve}
+            disabled={busy || !narrowingValid}
+            data-testid="approve"
+          >
             Approve
           </button>
           <button type="button" onclick={deny} disabled={busy} data-testid="deny">Deny</button>

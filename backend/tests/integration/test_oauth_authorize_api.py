@@ -446,3 +446,41 @@ def test_the_device_flow_grant_still_defaults_when_grant_type_is_omitted(client:
 
     assert response.status_code == 400
     assert response.json() == {"error": "authorization_pending"}
+
+
+def test_the_consent_choice_narrows_the_authorization_code_token(client: Any) -> None:
+    """ADR 0020: the hosted-MCP grant carries the same allow-list as the device flow."""
+    registered = register(client, ["https://claude.ai/callback"])
+    verifier, challenge = pkce_pair()
+    resource = mcp_resource(client)
+    params = {
+        "client_id": registered["client_id"],
+        "redirect_uri": "https://claude.ai/callback",
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+        "resource": resource,
+        "scope": "write",
+    }
+
+    unknown = client.post(APPROVE, json={**params, "workspace_allow": [424242]})
+    assert unknown.status_code == 422
+    assert unknown.json()["error"]["code"] == "unknown_workspace"
+
+    approved = client.post(APPROVE, json={**params, "workspace_allow": [], "allow_personal": True})
+    code = parse_qs(urlparse(approved.json()["redirect_to"]).query)["code"][0]
+    exchanged = client.post(
+        TOKEN,
+        json={
+            "grant_type": "authorization_code",
+            "code": code,
+            "redirect_uri": "https://claude.ai/callback",
+            "client_id": registered["client_id"],
+            "code_verifier": verifier,
+            "resource": resource,
+        },
+    )
+    assert exchanged.status_code == 200, exchanged.text
+
+    listed = client.get("/api/v1/tokens").json()
+    assert listed[0]["workspace_allow"] == []
+    assert listed[0]["allow_personal"] is True

@@ -130,7 +130,8 @@ the same name.
   data migration. Personal notes behave exactly as before.
 - **Surface**: REST for workspaces and members, `kaya workspace …` CLI verbs, MCP tools (a subset of the
   CLI, per `mcp/README.md`), an SPA switcher with member management and role-aware controls. KAY-175.
-- **Token narrowing** (a PAT allow-list of workspaces, pandan ADR 0024) is a later slice, KAY-176. A
+- **Token narrowing** (a PAT allow-list of workspaces, pandan ADR 0024) is a later slice, KAY-176,
+  now [ADR 0020](0020-token-workspace-allow-list.md). A
   token's rights are then the intersection of the owner's role, the token scope and the allow-list, and
   it can only remove access.
 - **Notifications, per-workspace limits, billing and a second tenant tier above workspaces** are out of
