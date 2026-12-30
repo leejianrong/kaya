@@ -11,11 +11,12 @@ from datetime import datetime
 from pydantic import BaseModel
 
 from app.identity.pat_schemas import TokenScope
+from app.identity.token_narrowing import TokenNarrowing
 
 
-class DeviceCodeRequest(BaseModel):
-    """`POST /auth/device/code`'s body: which scope the CLI is asking for. No board/workspace
-    picker (ADR 0013) — kaya has no board-equivalent entity, so this is the whole request."""
+class DeviceCodeRequest(TokenNarrowing):
+    """`POST /auth/device/code`'s body: which scope the CLI is asking for, and (ADR 0020) the
+    narrowing it would like, which the consent screen pre-selects and the person may change."""
 
     scope: TokenScope = TokenScope.write
 
@@ -42,3 +43,10 @@ class DeviceAuthorizationRead(BaseModel):
     status: str
     requested_scope: TokenScope
     expires_at: datetime
+    workspace_allow: list[int] | None = None
+    allow_personal: bool = True
+
+
+class DeviceApprove(TokenNarrowing):
+    """`POST /auth/device/{user_code}/approve`'s optional body (ADR 0020). Sent, it is the final
+    narrowing; omitted, the one the CLI asked for stands."""

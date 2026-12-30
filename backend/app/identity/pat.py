@@ -26,7 +26,18 @@ import secrets
 import uuid
 from datetime import datetime
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, String, func
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    func,
+    true,
+)
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
@@ -79,6 +90,18 @@ class PersonalAccessToken(Base):
     """E.g. `kaya_pat_ab12` — a non-secret display hint, never the full secret."""
 
     scope: Mapped[str] = mapped_column(String(16), nullable=False, server_default="write")
+
+    workspace_allow: Mapped[list[int] | None] = mapped_column(ARRAY(Integer), nullable=True)
+    """ADR 0020 (KAY-176): the workspaces this token may reach. `NULL` is unrestricted, which is
+    every token minted before the column existed; `[]` is no workspace at all. It only ever
+    removes access from what the account's memberships give: an id the account is not a member of
+    reaches nothing. No foreign key on purpose, like `note_version.actor_token_id`: a deleted
+    workspace leaves a harmless id behind rather than a cascade that silently widens a token."""
+
+    allow_personal: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=true(), default=True
+    )
+    """ADR 0020: `false` hides the account's personal notes from this token."""
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()

@@ -60,11 +60,21 @@ def minted(scope: str = "write", token: str = "kaya_pat_secret") -> MintedToken:
     return MintedToken(token=token, token_prefix="kaya_pat_ab12", scope=scope)
 
 
-def patch_request_device_code(monkeypatch, code: DeviceCode = CODE):
-    seen: list[tuple[str, str]] = []
+class _Calls(list):
+    """`(api_url, scope)` per call, plus the narrowing keywords of each in `.narrowing`."""
 
-    def fake(api_url, scope):
+    def __init__(self) -> None:
+        super().__init__()
+        self.narrowing: list[dict] = []
+
+
+def patch_request_device_code(monkeypatch, code: DeviceCode = CODE):
+    seen = _Calls()
+    narrowing = seen.narrowing
+
+    def fake(api_url, scope, **narrow):
         seen.append((api_url, scope))
+        narrowing.append(narrow)
         return code
 
     monkeypatch.setattr(verbs, "request_device_code", fake)
@@ -262,3 +272,49 @@ def test_status_reports_set_after_a_token_is_stored(capsys) -> None:
     body = json.loads(capsys.readouterr().out)
     assert body["value"] == "set"
     assert body["source"] == "file"
+
+
+def test_login_sends_no_narrowing_by_default(monkeypatch, capsys) -> None:
+    seen = patch_request_device_code(monkeypatch)
+    poll_sequence(monkeypatch, minted())
+
+    main(["auth", "login"])
+
+    assert seen.narrowing == [{}]
+
+
+def test_login_passes_repeated_workspaces_and_no_personal(monkeypatch, capsys) -> None:
+    seen = patch_request_device_code(monkeypatch)
+    poll_sequence(monkeypatch, minted())
+
+    main(["auth", "login", "--workspace", "3", "--workspace", "5", "--no-personal"])
+
+    assert seen.narrowing == [{"workspace_ids": [3, 5], "allow_personal": False}]
+
+
+def test_login_personal_only_asks_for_an_empty_workspace_list(monkeypatch, capsys) -> None:
+    seen = patch_request_device_code(monkeypatch)
+    poll_sequence(monkeypatch, minted())
+
+    main(["auth", "login", "--personal-only"])
+
+    assert seen.narrowing == [{"workspace_ids": []}]
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [
+        ["--no-personal"],
+        ["--personal-only", "--workspace", "3"],
+        ["--personal-only", "--no-personal"],
+    ],
+)
+def test_login_refuses_a_narrowing_that_reaches_nothing_before_any_request(
+    monkeypatch, capsys, flags
+) -> None:
+    seen = patch_request_device_code(monkeypatch)
+
+    status = main(["auth", "login", *flags])
+
+    assert status == 2
+    assert seen == []

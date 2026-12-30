@@ -79,6 +79,7 @@ from app.auth import (
     notes_matching,
     notes_visible_to,
     notes_with_paths,
+    require_personal_space,
     search_rank,
     workspace_role_of,
 )
@@ -140,7 +141,9 @@ def create_note(
     edit. Every note gets one, even ``NoteCreate``'s default empty body — "on every body write, no
     heuristic" (BREADBOARD.md's R13) draws no exception for a body that happens to be ``""``.
     """
-    if payload.workspace_id is not None:
+    if payload.workspace_id is None:
+        require_personal_space(principal)
+    else:
         role = session.scalars(workspace_role_of(principal, payload.workspace_id)).one_or_none()
         if ROLE_ACCESS.get(role or "", Access.READ) < Access.WRITE:
             raise HTTPException(
@@ -337,7 +340,9 @@ def move_folder(
     caller's personal space, and a workspace needs an ``editor`` or ``owner`` role, else `403`.
     ``notes_with_paths`` repeats that check in SQL, so a forgotten check here still moves nothing.
     """
-    if payload.workspace_id is not None:
+    if payload.workspace_id is None:
+        require_personal_space(principal)
+    else:
         role = session.scalars(workspace_role_of(principal, payload.workspace_id)).one_or_none()
         if ROLE_ACCESS.get(role or "", Access.READ) < Access.WRITE:
             raise HTTPException(
@@ -389,7 +394,9 @@ def _authorize_container_move(
                 "moving a note out of a workspace needs the owner role in it",
             ),
         )
-    if destination is not None:
+    if destination is None:
+        require_personal_space(principal)
+    else:
         role = session.scalars(workspace_role_of(principal, destination)).one_or_none()
         if ROLE_ACCESS.get(role or "", Access.READ) < Access.WRITE:
             raise HTTPException(

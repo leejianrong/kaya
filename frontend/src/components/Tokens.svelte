@@ -23,6 +23,7 @@
     fetchCurrentUser,
     githubLoginUrl,
     IdentityError,
+    listAccountWorkspaces,
     listTokens,
     logout,
     revokeToken,
@@ -34,6 +35,7 @@
   import { setToken } from '../lib/auth'
   import { presetFor, TOKEN_PRESETS } from '../lib/tokenPresets'
   import { navigate } from '../lib/router'
+  import { describeNarrowing } from '../lib/tokenNarrowing'
 
   const {
     onaccept,
@@ -49,6 +51,8 @@
   let phase: Phase = $state('checking')
   let user: CurrentUser | null = $state(null)
   let tokens: TokenSummary[] = $state([])
+  /** Workspace names for a token's allow-list (ADR 0020); an id with no name reads as `workspace N`. */
+  let workspaceNames: Map<number, string> = $state(new Map())
   let justCreated: CreatedToken | null = $state(null)
   let name = $state('')
   let scope: TokenScope = $state('write')
@@ -69,6 +73,9 @@
         }
         phase = 'signed-in'
         tokens = await listTokens()
+        workspaceNames = await listAccountWorkspaces()
+          .then((all) => new Map(all.map((workspace) => [workspace.id, workspace.name])))
+          .catch(() => new Map<number, string>())
       })
       .catch((error: unknown) => {
         if (!abort.signal.aborted) {
@@ -226,6 +233,7 @@
             <span class="chip" data-testid="preset-chip" title={presetFor(token.scope).description}>
               {presetFor(token.scope).label}
             </span>
+            <span class="reach" data-testid="token-reach">{describeNarrowing(token, workspaceNames)}</span>
             <button type="button" onclick={() => revoke(token.id)} disabled={busy}>Revoke</button>
           </li>
         {/each}
@@ -358,6 +366,11 @@
 
   .empty {
     color: var(--on-surface-variant);
+  }
+
+  .reach {
+    color: var(--on-surface-variant);
+    font-size: var(--type-body-medium-size);
   }
 
   .refused {

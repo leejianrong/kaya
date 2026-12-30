@@ -91,11 +91,26 @@ def _post(api_url: str, path: str, json: dict[str, object], client: httpx.Client
 
 
 def request_device_code(
-    api_url: str, scope: str, *, client: httpx.Client | None = None
+    api_url: str,
+    scope: str,
+    *,
+    workspace_ids: list[int] | None = None,
+    allow_personal: bool = True,
+    client: httpx.Client | None = None,
 ) -> DeviceCode:
     """Start a device-flow login. No credential — this is the entry point for a CLI that has none
-    yet."""
-    body = _post(api_url, DEVICE_CODE_PATH, {"scope": scope}, client)
+    yet.
+
+    `workspace_ids` and `allow_personal` (ADR 0020) ask for a token narrowed to those workspaces,
+    and without personal notes; they are a pre-selection the consent screen shows and the person
+    may change, and they can only remove access. Left at their defaults they are not sent at all,
+    so an older server sees the request it always saw."""
+    request: dict[str, object] = {"scope": scope}
+    if workspace_ids is not None:
+        request["workspace_allow"] = workspace_ids
+    if not allow_personal:
+        request["allow_personal"] = False
+    body = _post(api_url, DEVICE_CODE_PATH, request, client)
     return DeviceCode(
         device_code=str(body["device_code"]),
         user_code=str(body["user_code"]),
@@ -106,9 +121,7 @@ def request_device_code(
     )
 
 
-def poll_once(
-    api_url: str, device_code: str, *, client: httpx.Client | None = None
-) -> PollResult:
+def poll_once(api_url: str, device_code: str, *, client: httpx.Client | None = None) -> PollResult:
     """One poll. See the module docstring for the four possible outcomes."""
     body = _post(api_url, DEVICE_TOKEN_PATH, {"device_code": device_code}, client)
 
