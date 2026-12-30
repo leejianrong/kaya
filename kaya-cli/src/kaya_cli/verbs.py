@@ -137,6 +137,7 @@ DELETE = "delete"
 TRASH = "trash"
 RESTORE = "restore"
 PURGE = "purge"
+TREE = "tree"
 EXPORT = "export"
 IMPORT = "import"
 
@@ -336,6 +337,11 @@ def _note_purge(client: KayaClient, args: Namespace) -> Payload:
     return client.purge_note(args.ref)
 
 
+def _note_tree(client: KayaClient, args: Namespace) -> Payload:
+    """`note tree [path]` (KAY-219): one level of the folder tree; the grouping is the client's."""
+    return client.note_tree(args.path, workspace_id=args.workspace, personal=args.personal)
+
+
 def _note_export(client: KayaClient, args: Namespace) -> Payload:
     """`note export <ref>` (R12/KAN-1060). ``--out`` is `args.out`, ``None`` when omitted — the
     same "pass what argv carried, let the client decide the default" shape every write verb here
@@ -530,6 +536,7 @@ VERBS: Mapping[tuple[str | None, str | None], Verb] = {
     (NOTE, TRASH): _note_trash,
     (NOTE, RESTORE): _note_restore,
     (NOTE, PURGE): _note_purge,
+    (NOTE, TREE): _note_tree,
     (NOTE, EXPORT): _note_export,
     (NOTE, IMPORT): _note_import,
     (LINKS, None): _links,

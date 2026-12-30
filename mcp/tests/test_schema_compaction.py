@@ -413,6 +413,34 @@ def test_the_advertised_schema_is_pinned_byte_for_byte(fake_api) -> None:
             },
             "type": "object",
         },
+        "list_tree": {
+            "properties": {
+                "path": {"default": None, "type": ["string", "null"]},
+                "workspace": {"default": None, "type": ["integer", "null"]},
+                "personal": {"default": False, "type": "boolean"},
+                "fields": {
+                    "default": None,
+                    "items": {"type": "string"},
+                    "type": ["array", "null"],
+                },
+            },
+            "type": "object",
+        },
+        "move_note": {
+            "properties": {"ref": {"type": "string"}, "path": {"type": "string"}},
+            "required": ["ref", "path"],
+            "type": "object",
+        },
+        "delete_note": {
+            "properties": {"ref": {"type": "string"}},
+            "required": ["ref"],
+            "type": "object",
+        },
+        "restore_note": {
+            "properties": {"ref": {"type": "string"}},
+            "required": ["ref"],
+            "type": "object",
+        },
     }
 
 

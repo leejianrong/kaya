@@ -470,6 +470,19 @@ def _add_note_verbs(note_commands, flags: argparse.ArgumentParser) -> None:
     )
     purge.add_argument("ref", help=REF_HELP)
 
+    tree = note_commands.add_parser(
+        verbs.TREE,
+        parents=[flags],
+        help="list one level of the folder tree: subfolders with counts, then notes",
+        description=(
+            "One level of the folder tree under PATH (the root when omitted): each subfolder "
+            "with the number of notes beneath it, then the notes filed directly in PATH. A "
+            "folder is only a view of note paths (ADR 0008). Read-only."
+        ),
+    )
+    tree.add_argument("path", nargs="?", default=None, help="the folder to open, e.g. projects/x")
+    _add_container_filter(tree)
+
     export = note_commands.add_parser(
         verbs.EXPORT,
         parents=[flags],

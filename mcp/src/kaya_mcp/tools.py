@@ -146,3 +146,31 @@ def list_workspaces() -> Payload:
     """
     with _client() as client:
         return client.list_workspaces()
+
+
+def move_note(ref: str, path: str) -> Payload:
+    """`move_note` (ADR 0019, KAY-219): `KayaClient.move_note`, which is `update_note(path=...)`
+    on the wire (ADR 0008). Path only: moving between workspaces stays CLI/REST."""
+    with _client() as client:
+        return client.move_note(ref, path)
+
+
+def list_tree(
+    path: str | None = None, workspace: int | None = None, personal: bool = False
+) -> Payload:
+    """`list_tree` (ADR 0019, KAY-219): one folder level, grouped by the client."""
+    with _client() as client:
+        return client.note_tree(path, workspace_id=workspace, personal=personal)
+
+
+def delete_note(ref: str) -> Payload:
+    """`delete_note` (ADR 0019, KAY-219): into the trash only. `purge_note` is deliberately not a
+    tool (ADR 0019: no permanent deletion over MCP); `restore_note` undoes this."""
+    with _client() as client:
+        return client.delete_note(ref)
+
+
+def restore_note(ref: str) -> Payload:
+    """`restore_note` (ADR 0019, KAY-219): a trashed note back, ref and history intact."""
+    with _client() as client:
+        return client.restore_note(ref)

@@ -52,6 +52,7 @@ from kaya_client.errors import RETRY_AFTER_KEY, ApiError, TransportError, UsageE
 from kaya_client.frontmatter import PATH_KEY, REF_KEY, TITLE_KEY, compose_document, parse_document
 from kaya_client.history import number_versions, unified_diff
 from kaya_client.payloads import Payload, Record
+from kaya_client.tree import one_level
 
 # --------------------------------------------------------------------------- the deadline
 #
@@ -197,6 +198,12 @@ TRASH_SEGMENT = "/trash"
 TRASHED_NOUN = "trashed note"
 TRASH_COLUMNS = ("ref", "title", "path", "deleted_at")
 """KAY-139: the trash list's default human row: the note's, plus when it was trashed."""
+
+TREE_NOUN = "entry"
+TREE_ENVELOPE = "entries"
+TREE_COLUMNS = ("path", "kind", "ref", "notes")
+"""KAY-219: one level of the folder tree. A folder row has ``notes`` (its count), a note row
+``ref``."""
 
 LINKS_SEGMENT = "/links"
 BACKLINKS_SEGMENT = "/backlinks"
@@ -423,17 +430,35 @@ class KayaClient:
             prose_fields=NOTE_PROSE_FIELDS,
         ).with_next_cursor(body.get("next_cursor"))
 
-    def every_note(self, q: str | None = None) -> list[Record]:
+    def every_note(
+        self, q: str | None = None, *, workspace_id: int | None = None, personal: bool = False
+    ) -> list[Record]:
         """Every note, by following ``next_cursor`` in pages of ``MAX_PAGE``: for the callers whose
-        job is the whole corpus (``export_all``), not for a human or agent read."""
+        job is the whole corpus (``export_all``, ``note_tree``), not for a human or agent read."""
         notes: list[Record] = []
         cursor = None
         while True:
-            page = self.list_notes(q, cursor=cursor, limit=MAX_PAGE)
+            page = self.list_notes(
+                q, workspace_id=workspace_id, personal=personal, cursor=cursor, limit=MAX_PAGE
+            )
             notes.extend(page.records)
             cursor = page.next_cursor
             if cursor is None:
                 return notes
+
+    def note_tree(
+        self, path: str | None = None, *, workspace_id: int | None = None, personal: bool = False
+    ) -> Payload:
+        """One level of the folder tree (KAY-219): the folders directly under ``path`` (root when
+        omitted) with their note counts, then the notes filed there. Computed here from the note
+        list, since a folder is only a view of ``note.path`` (ADR 0008) and no endpoint exists."""
+        notes = self.every_note(workspace_id=workspace_id, personal=personal)
+        return Payload.collection(
+            noun=TREE_NOUN,
+            envelope_key=TREE_ENVELOPE,
+            records=one_level(notes, path),
+            columns=TREE_COLUMNS,
+        )
 
     def recent_notes(self, limit: int = RECENT_NOTES) -> Payload:
         """The caller's most recently updated notes, at most ``limit`` of them — bare `kaya`.

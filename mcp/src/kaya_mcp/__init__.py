@@ -41,8 +41,12 @@ TOOL_NAMES: tuple[str, ...] = (
     "search_notes",
     "get_backlinks",
     "list_workspaces",
+    "list_tree",
+    "move_note",
+    "delete_note",
+    "restore_note",
 )
-"""The frozen tool set (ADR 0006), plus `list_workspaces` (ADR 0019, KAY-223).
+"""The frozen tool set (ADR 0006), plus ADR 0019's additions (list, tree, move, trash, restore).
 
 Narrow on purpose. Every name here must have a CLI verb behind it — the direction is
 ``MCP ⊆ CLI``, and V6's parity test proves it. Adding a name is a decision that amends an ADR.

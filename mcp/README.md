@@ -77,6 +77,10 @@ marked ¹ for why that is not a shortcut:
 | `search_notes` | `list_notes(q)` | `kaya note list --q <term>`¹ |
 | `get_backlinks` | `backlinks(ref)` | `kaya backlinks <ref>` |
 | `list_workspaces` | `list_workspaces()` | `kaya workspaces` (ADR 0019; membership changes are never MCP) |
+| `list_tree` | `note_tree(path)` | `kaya note tree [path]` (KAY-219; one level, grouped in the client) |
+| `move_note` | `move_note(ref, path)` | `kaya note move <ref> <path>` (path only; no `dry_run`, nothing is rewritten, ADR 0008) |
+| `delete_note` | `delete_note(ref)` | `kaya note delete <ref>` (trash only; `note purge` is never a tool) |
+| `restore_note` | `restore_note(ref)` | `kaya note restore <ref>` |
 
 ² `edit_note(format=True)` is `kaya note format <ref>` (KAN-1816): the same `PATCH` with the server's
 formatter on, never implicit. `tests/test_cli_parity.py` pins that the argument exists and the verb
@@ -109,7 +113,7 @@ never restate — is doing as much work as the tests are.
 ADR 0006 froze `list_notes`, `get_note`, `create_note`, `edit_note`, `search_notes`, `get_backlinks`
 before any of them existed, so they'd be written against a list rather than the list being
 reverse-engineered from whatever got built. All six are real today, and `list_workspaces` (ADR 0019,
-KAY-223) is a read-only seventh:
+KAY-223) is a read-only seventh, followed by `list_tree`, `move_note`, `delete_note` and `restore_note` (KAY-219):
 
 - `list_notes`, `get_note`, `create_note`, `edit_note`, `search_notes` each open a `KayaClient`
   session, make the one call `kaya-cli`'s equivalent verb makes, and return through `render()` — so
