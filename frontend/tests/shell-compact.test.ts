@@ -40,8 +40,9 @@ function json(status: number, body: unknown): Response {
 
 function stubMatchMedia(width: number): void {
   vi.stubGlobal('matchMedia', (query: string) => {
-    const min = Number(/min-width: (\d+)px/.exec(query)![1])
-    return { matches: width >= min, addEventListener() {}, removeEventListener() {} }
+    // Any other query (pointer, reduced motion) is asked by a component that mounted late: no match.
+    const min = /min-width: (\d+)px/.exec(query)?.[1]
+    return { matches: min !== undefined && width >= Number(min), addEventListener() {}, removeEventListener() {} }
   })
 }
 
