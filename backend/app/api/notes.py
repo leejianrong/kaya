@@ -34,6 +34,7 @@ the exception ``links.py`` is.
 ``GET /notes`` is keyset-paged since KAY-140 (``app/api/paging.py``).
 """
 
+import logging
 import uuid
 from http import HTTPStatus
 from typing import Annotated
@@ -90,12 +91,16 @@ from app.auth import (
 from app.db import get_session
 from app.folders import FolderMoveError, plan_move, rewrite
 from app.identity.models import KayaAccount
+from app.integrations.dependencies import OptionalObjectStorageDep
+from app.integrations.storage import ObjectStorage, ObjectStorageUnavailable
 from app.markdown_format import format_markdown
 from app.models import Note
+from app.models.attachment import Attachment
 from app.note_links import reconcile_note_links, rehome_note_links, resolve_pending_note_links
 from app.note_versions import cut_version, note_versions
 
 router = APIRouter(prefix="/api/v1", tags=["notes"])
+_log = logging.getLogger("kaya.attachments")
 
 CurrentPrincipal = Annotated[Principal, Depends(get_principal)]
 DbSession = Annotated[Session, Depends(get_session)]
@@ -585,17 +590,37 @@ def restore_note(note: AnyStateWritableNoteFromRef, session: DbSession) -> NoteR
     return NoteRead.of(note)
 
 
+def _delete_objects(storage: ObjectStorage | None, keys: list[str]) -> None:
+    for key in keys:
+        try:
+            if storage is None:
+                raise ObjectStorageUnavailable("object storage is not configured")
+            storage.delete(key)
+        except ObjectStorageUnavailable:
+            _log.warning("attachment object left behind after purge", extra={"object_key": key})
+
+
 @router.delete(
     "/notes/{ref}/purge",
     status_code=status.HTTP_204_NO_CONTENT,
     response_class=Response,
     summary="Permanently delete a trashed note",
 )
-def purge_note(note: AnyStateWritableNoteFromRef, session: DbSession) -> Response:
+def purge_note(
+    note: AnyStateWritableNoteFromRef, session: DbSession, storage: OptionalObjectStorageDep
+) -> Response:
     """The only hard delete: the row, its versions, links and attachment rows go, and cannot come
     back. Refuses a live note (`409 note_not_in_trash`), so a purge is always a second, explicit
-    step after the delete. The ref is never reused (ADR 0008)."""
+    step after the delete. The ref is never reused (ADR 0008).
+
+    The attachment *objects* go too (KAY-232), but only after the row delete has committed: a
+    storage failure is logged and leaves orphaned objects, never a note that cannot be purged.
+    Soft delete and restore never touch objects."""
     _require_in_trash(note)
+    keys = list(
+        session.execute(select(Attachment.r2_key).where(Attachment.note_id == note.id)).scalars()
+    )
     session.delete(note)
     session.commit()
+    _delete_objects(storage, keys)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

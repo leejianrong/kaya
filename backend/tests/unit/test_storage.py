@@ -27,6 +27,7 @@ class FakeBotoS3Client:
         self.objects: dict[tuple[str, str], tuple[bytes, str]] = {}
         self.upload_calls: list[tuple[str, str, dict[str, Any]]] = []
         self.get_calls: list[tuple[str, str]] = []
+        self.delete_calls: list[tuple[str, str]] = []
         self.available = True
 
     def upload_fileobj(
@@ -38,15 +39,19 @@ class FakeBotoS3Client:
             raise ClientError({"Error": {"Code": "500", "Message": "down"}}, "PutObject")
         self.objects[(bucket, key)] = (fileobj.read(), extra.get("ContentType", ""))
 
+    def delete_object(self, Bucket: str, Key: str) -> None:
+        self.delete_calls.append((Bucket, Key))
+        if not self.available:
+            raise ClientError({"Error": {"Code": "500", "Message": "down"}}, "DeleteObject")
+        self.objects.pop((Bucket, Key), None)
+
     def get_object(self, Bucket: str, Key: str) -> dict[str, Any]:
         self.get_calls.append((Bucket, Key))
         if not self.available:
             raise ClientError({"Error": {"Code": "500", "Message": "down"}}, "GetObject")
         found = self.objects.get((Bucket, Key))
         if found is None:
-            raise ClientError(
-                {"Error": {"Code": "NoSuchKey", "Message": "not found"}}, "GetObject"
-            )
+            raise ClientError({"Error": {"Code": "NoSuchKey", "Message": "not found"}}, "GetObject")
         body, content_type = found
         return {"Body": io.BytesIO(body), "ContentType": content_type}
 
@@ -75,9 +80,7 @@ def test_put_uploads_under_the_given_key_with_its_content_type(
 ) -> None:
     storage.put("42/abc.png", io.BytesIO(b"pixels"), content_type="image/png")
 
-    assert client.upload_calls == [
-        ("kaya-attachments", "42/abc.png", {"ContentType": "image/png"})
-    ]
+    assert client.upload_calls == [("kaya-attachments", "42/abc.png", {"ContentType": "image/png"})]
     assert client.objects[("kaya-attachments", "42/abc.png")] == (b"pixels", "image/png")
 
 
@@ -156,3 +159,24 @@ def test_default_storage_builds_a_real_client_when_fully_configured() -> None:
     storage = default_storage(settings)
 
     assert isinstance(storage, R2ObjectStorage)
+
+
+def test_delete_removes_the_object_and_is_idempotent(
+    storage: R2ObjectStorage, client: FakeBotoS3Client
+) -> None:
+    storage.put("1/a", io.BytesIO(b"x"), content_type="image/png")
+
+    storage.delete("1/a")
+    storage.delete("1/a")
+
+    assert client.objects == {}
+    assert len(client.delete_calls) == 2
+
+
+def test_a_failed_delete_is_object_storage_unavailable(
+    storage: R2ObjectStorage, client: FakeBotoS3Client
+) -> None:
+    client.available = False
+
+    with pytest.raises(ObjectStorageUnavailable):
+        storage.delete("1/a")
