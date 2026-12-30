@@ -34,6 +34,12 @@ class ContainerFilter:
         return f"{base}:{self.tag}" if self.tag else base
 
 
+def _no_such_workspace() -> HTTPException:
+    return HTTPException(
+        status.HTTP_404_NOT_FOUND, error_body("workspace_not_found", "workspace not found")
+    )
+
+
 def container_filter(
     principal: Annotated[Principal, Depends(get_principal)],
     session: Annotated[Session, Depends(get_session)],
@@ -48,6 +54,8 @@ def container_filter(
     if workspace_id is None:
         return ContainerFilter()
     if workspace_id == PERSONAL:
+        if not principal.allow_personal:
+            raise _no_such_workspace()
         return ContainerFilter(in_workspace(None), PERSONAL)
     if not (workspace_id.isascii() and workspace_id.isdigit()) or int(workspace_id) > 2**31 - 1:
         raise HTTPException(
@@ -59,9 +67,7 @@ def container_filter(
         )
     wanted = int(workspace_id)
     if session.scalar(workspace_role_of(principal, wanted)) is None:
-        raise HTTPException(
-            status.HTTP_404_NOT_FOUND, error_body("workspace_not_found", "workspace not found")
-        )
+        raise _no_such_workspace()
     return ContainerFilter(in_workspace(wanted), str(wanted))
 
 

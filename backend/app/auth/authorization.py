@@ -47,7 +47,7 @@ from enum import IntEnum
 from typing import Any
 
 from fastapi import HTTPException, status
-from sqlalchemy import ColumnElement, Select, and_, func, or_, select
+from sqlalchemy import ColumnElement, Select, and_, false, func, or_, select, true
 from sqlalchemy.orm import load_only
 
 from app.auth.errors import error_body
@@ -114,13 +114,39 @@ def workspace_role_of(principal: Principal, workspace_id: int) -> Select[tuple[s
     costs no extra query. It lives here rather than in ``app/api/`` with the other membership
     statements so the one decision, "what may this caller do to this note", reads in one file."""
     return select(WorkspaceMember.role).where(
-        WorkspaceMember.workspace_id == workspace_id, WorkspaceMember.user_id == principal.id
+        WorkspaceMember.workspace_id == workspace_id,
+        WorkspaceMember.user_id == principal.id,
+        within_token_allow(principal),
     )
+
+
+def within_token_allow(principal: Principal) -> ColumnElement[bool]:
+    """ADR 0020: a token's workspace allow-list, as a clause on ``workspace_member``. True for a
+    session or an un-narrowed token. Every membership question is asked through a statement in this
+    module, or in ``app/api/workspaces.py`` through this function, so the list is read in one
+    place: a workspace outside it has no membership row, so it is refused as a non-member is."""
+    if principal.workspace_allow is None:
+        return true()
+    return WorkspaceMember.workspace_id.in_(sorted(principal.workspace_allow))
+
+
+def require_personal_space(principal: Principal) -> None:
+    """``403`` when a token has been narrowed away from the personal space, for a write that would
+    land there (create, move to personal, folder move)."""
+    if not principal.allow_personal:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=error_body(
+                "token_not_allowed", "this token is not allowed to use your personal notes"
+            ),
+        )
 
 
 def visible_workspace_ids(principal: Principal) -> Select[tuple[int]]:
     """Every workspace the caller belongs to, as a subquery. Under every note list."""
-    return select(WorkspaceMember.workspace_id).where(WorkspaceMember.user_id == principal.id)
+    return select(WorkspaceMember.workspace_id).where(
+        WorkspaceMember.user_id == principal.id, within_token_allow(principal)
+    )
 
 
 def writable_workspace_ids(principal: Principal) -> Select[tuple[int]]:
@@ -128,6 +154,7 @@ def writable_workspace_ids(principal: Principal) -> Select[tuple[int]]:
     return select(WorkspaceMember.workspace_id).where(
         WorkspaceMember.user_id == principal.id,
         WorkspaceMember.role.in_([ROLE_EDITOR, ROLE_OWNER]),
+        within_token_allow(principal),
     )
 
 
@@ -142,6 +169,8 @@ def note_access(principal: Principal, note: Note, workspace_role: str | None) ->
     ``resolve_note`` and ignored for a personal note.
     """
     if note.workspace_id is None:
+        if not principal.allow_personal:
+            return None
         return Access.MANAGE if note.owner_id == principal.id else None
     if workspace_role is None:
         return None
@@ -216,10 +245,10 @@ def notes_visible_to(principal: Principal) -> Select[tuple[Note]]:
 
 
 def _readable_by(principal: Principal) -> ColumnElement[bool]:
-    return or_(
-        and_(Note.workspace_id.is_(None), Note.owner_id == principal.id),
-        Note.workspace_id.in_(visible_workspace_ids(principal)),
-    )
+    in_workspaces = Note.workspace_id.in_(visible_workspace_ids(principal))
+    if not principal.allow_personal:
+        return in_workspaces
+    return or_(and_(Note.workspace_id.is_(None), Note.owner_id == principal.id), in_workspaces)
 
 
 def in_workspace(workspace_id: int | None) -> ColumnElement[bool]:
@@ -267,16 +296,18 @@ def notes_with_paths(principal: Principal, workspace_id: int | None) -> Select[t
     never a body.
     """
     if workspace_id is None:
-        scope = and_(Note.workspace_id.is_(None), Note.owner_id == principal.id)
+        scope = and_(
+            Note.workspace_id.is_(None),
+            Note.owner_id == principal.id,
+            true() if principal.allow_personal else false(),
+        )
     else:
         scope = and_(
             Note.workspace_id == workspace_id,
             Note.workspace_id.in_(writable_workspace_ids(principal)),
         )
     return (
-        select(Note)
-        .where(scope, Note.deleted_at.is_(None))
-        .options(load_only(Note.id, Note.path))
+        select(Note).where(scope, Note.deleted_at.is_(None)).options(load_only(Note.id, Note.path))
     )
 
 

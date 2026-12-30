@@ -27,7 +27,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.auth import Principal, error_body, get_principal
+from app.auth import Principal, error_body, get_principal, within_token_allow
 from app.auth.authorization import ROLE_ACCESS, Access
 from app.db import get_session
 from app.identity.models import KayaAccount
@@ -116,7 +116,11 @@ def _membership(
     row = db.execute(
         select(Workspace, WorkspaceMember.role)
         .join(WorkspaceMember, WorkspaceMember.workspace_id == Workspace.id)
-        .where(Workspace.id == workspace_id, WorkspaceMember.user_id == principal.id)
+        .where(
+            Workspace.id == workspace_id,
+            WorkspaceMember.user_id == principal.id,
+            within_token_allow(principal),
+        )
     ).one_or_none()
     if row is None:
         raise _not_found()
@@ -173,7 +177,7 @@ def list_workspaces(db: DbSession, principal: CurrentPrincipal) -> list[Workspac
     rows = db.execute(
         select(Workspace, WorkspaceMember.role)
         .join(WorkspaceMember, WorkspaceMember.workspace_id == Workspace.id)
-        .where(WorkspaceMember.user_id == principal.id)
+        .where(WorkspaceMember.user_id == principal.id, within_token_allow(principal))
         .order_by(Workspace.id)
     ).all()
     return [_read(workspace, role) for workspace, role in rows]
@@ -183,6 +187,14 @@ def list_workspaces(db: DbSession, principal: CurrentPrincipal) -> list[Workspac
 def create_workspace(
     payload: WorkspaceCreate, db: DbSession, principal: CurrentPrincipal
 ) -> WorkspaceRead:
+    if principal.workspace_allow is not None:
+        # ADR 0020: a workspace made now is outside the token's list, so it could never reach it.
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            error_body(
+                "token_not_allowed", "a token limited to some workspaces cannot create a workspace"
+            ),
+        )
     workspace = Workspace(name=payload.name.strip() or payload.name)
     db.add(workspace)
     db.flush()

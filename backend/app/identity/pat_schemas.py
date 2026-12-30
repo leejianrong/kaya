@@ -13,6 +13,8 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.identity.token_narrowing import TokenNarrowing
+
 MAX_NAME_LEN = 255
 """Matches `personal_access_token.name`'s `String(255)` column (migration `0008`) — a longer value
 is a `422` here, not a psycopg `DataError` two layers down."""
@@ -33,7 +35,7 @@ class TokenScope(StrEnum):
     write_no_delete = "write-no-delete"
 
 
-class TokenCreate(BaseModel):
+class TokenCreate(TokenNarrowing):
     """`POST /api/v1/tokens`'s body. Only a name, an optional scope (default `write`), and an
     optional expiry — the secret is always server-generated, never client-supplied."""
 
@@ -62,6 +64,9 @@ class TokenRead(BaseModel):
     created_at: datetime
     last_used_at: datetime | None
     expires_at: datetime | None
+    workspace_allow: list[int] | None = None
+    allow_personal: bool = True
+    """ADR 0020: `null`/`true` is no narrowing, which is every token minted before KAY-176."""
 
 
 class TokenCreated(TokenRead):
