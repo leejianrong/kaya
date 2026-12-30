@@ -178,12 +178,13 @@ MEMBERS = "members"
 MEMBER_ADD = "member-add"
 MEMBER_ROLE = "member-role"
 MEMBER_REMOVE = "member-remove"
+MEMBER_LEAVE = "member-leave"
+WHOAMI = "whoami"
 """KAY-175's workspace verbs (ADR 0017): **flat top-level words, not a `workspace` group**, for
 `export-all`'s reason. `mcp/tests/test_cli_parity.py` keys subparsers on the bare word alone, and
 `workspace list/get/create/delete` and `member add/remove` would repeat `list`, `get`, `create` and
 `delete`, which `note` owns. A workspace is addressed by its numeric id (it has no ref), a member by
-the account's uuid. There is no `member-leave`: it needs the caller's own account id and the API
-has no endpoint that says who the caller is; `member-remove` on your own id is the leave."""
+the account's uuid. `member-leave` is `whoami` plus `member-remove` on your own id."""
 
 CONFIG = "config"
 SET = "set"
@@ -287,7 +288,9 @@ def _note_edit(client: KayaClient, args: Namespace) -> Payload:
 
 
 def _note_move(client: KayaClient, args: Namespace) -> Payload:
-    return client.move_note(args.ref, args.path)
+    return client.move_note(
+        args.ref, args.path, workspace_id=args.workspace, personal=args.personal
+    )
 
 
 def _note_format(client: KayaClient, args: Namespace) -> Payload:
@@ -391,6 +394,14 @@ def _member_role(client: KayaClient, args: Namespace) -> Payload:
 
 def _member_remove(client: KayaClient, args: Namespace) -> Payload:
     return client.remove_member(args.workspace_id, args.user_id)
+
+
+def _member_leave(client: KayaClient, args: Namespace) -> Payload:
+    return client.leave_workspace(args.workspace_id)
+
+
+def _whoami(client: KayaClient, _args: Namespace) -> Payload:
+    return client.whoami()
 
 
 # ----------------------------------------------------------------------------- config
@@ -505,6 +516,8 @@ VERBS: Mapping[tuple[str | None, str | None], Verb] = {
     (MEMBER_ADD, None): _member_add,
     (MEMBER_ROLE, None): _member_role,
     (MEMBER_REMOVE, None): _member_remove,
+    (MEMBER_LEAVE, None): _member_leave,
+    (WHOAMI, None): _whoami,
     (CONTEXT, PRINT): context.cmd_print,
 }
 """``(command, subcommand)`` → the client method that answers it, for the verbs that need a session.

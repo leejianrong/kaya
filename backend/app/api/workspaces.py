@@ -9,6 +9,8 @@
 - ``POST   /workspaces/{id}/members``         — add by ``user_id`` or ``email`` (``MANAGE``)
 - ``PATCH  /workspaces/{id}/members/{user}``  — change a role (``MANAGE``)
 - ``DELETE /workspaces/{id}/members/{user}``  — remove (``MANAGE``), or leave (anyone, themselves)
+- ``GET    /me``                              — the caller's own account id and email, which is what
+  a member needs to name themselves in the leave call above
 
 A non-member gets ``404`` for a workspace, not ``403``: unlike a note ref, a workspace id leaks
 nothing the caller may know. A workspace always keeps one ``owner``; demoting or removing the last
@@ -153,6 +155,17 @@ def _member_read(db: Session, member: WorkspaceMember) -> MemberRead:
         role=member.role,
         created_at=member.created_at,
     )
+
+
+class MeRead(BaseModel):
+    user_id: uuid.UUID
+    email: str
+
+
+@router.get("/me", response_model=MeRead, summary="Who the caller is")
+def whoami(principal: CurrentPrincipal) -> MeRead:
+    """The account behind the credential. Read-only, any scope; no database access."""
+    return MeRead(user_id=principal.id, email=principal.email)
 
 
 @router.get("/workspaces", response_model=list[WorkspaceRead])

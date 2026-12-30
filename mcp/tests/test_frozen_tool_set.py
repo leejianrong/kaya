@@ -61,6 +61,7 @@ FROZEN_TOOLS: tuple[str, ...] = (
     "edit_note",
     "search_notes",
     "get_backlinks",
+    "list_workspaces",
 )
 """ADR 0006 §2's tool set, written out here as a literal.
 
@@ -70,7 +71,7 @@ TOOL_NAMES` survives any edit. The two copies are the whole mechanism: changing 
 changing both, having read the message below.
 """
 
-FROZEN_TOOL_COUNT = 6
+FROZEN_TOOL_COUNT = 7
 """How many, as its own literal.
 
 Not `len(FROZEN_TOOLS)`, for the same reason `FROZEN_TOOLS` is not `TOOL_NAMES`. A rename and an
@@ -80,11 +81,11 @@ ways, not as one derived number that can only ever agree with what it was derive
 """
 
 WHY_THE_SET_IS_PINNED = (
-    "ADR 0006 §2 freezes kaya's MCP surface at six tools, and this pin is what makes the freeze a "
-    "failing build rather than a good intention. Pandan reached 49 tools by accretion — each one a "
-    "two-line decorator nobody reviewed as an architectural change — and 49 schemas cost 8,775 "
-    "resident tokens on a surface that had become impossible to retire. Six is a decision, not a "
-    "stage of growth.\n"
+    "ADR 0006 §2 freezes kaya's MCP surface (six tools, plus `list_workspaces` by ADR 0019), "
+    "and this pin is what makes the freeze a failing build rather than a good intention. "
+    "Pandan reached 49 tools by accretion, each one a two-line decorator nobody reviewed as an "
+    "architectural change, and 49 schemas cost 8,775 resident tokens on a surface that had "
+    "become impossible to retire. The set is a decision, not a stage of growth.\n"
     "  ADDING A TOOL MEANS AMENDING ADR 0006 §2, not appending a decorator. The ADR first, then "
     "this pin, then the registration. That friction is the mechanism (ADR 0006 §Consequences), so "
     "editing the literal below to match what was written is routing around the guard rather than "
@@ -172,7 +173,7 @@ def _listed_by_the_server() -> tuple[str, ...]:
 # ------------------------------------------------------------------------------ the names
 
 
-def test_the_shipped_tool_set_is_exactly_the_six_names_adr_0006_froze() -> None:
+def test_the_shipped_tool_set_is_exactly_the_names_the_adrs_froze() -> None:
     assert TOOL_NAMES == FROZEN_TOOLS, (
         f"`kaya_mcp.TOOL_NAMES` is {list(TOOL_NAMES)} and the pin is {list(FROZEN_TOOLS)}.\n\n"
         f"{WHY_THE_SET_IS_PINNED}\n\n{BEFORE_YOU_REMOVE_ONE}"

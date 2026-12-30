@@ -73,6 +73,7 @@ from app.auth import (
     Principal,
     error_body,
     get_principal,
+    note_access,
     notes_in_trash,
     notes_matching,
     notes_visible_to,
@@ -85,7 +86,7 @@ from app.folders import FolderMoveError, plan_move, rewrite
 from app.identity.models import KayaAccount
 from app.markdown_format import format_markdown
 from app.models import Note
-from app.note_links import reconcile_note_links, resolve_pending_note_links
+from app.note_links import reconcile_note_links, rehome_note_links, resolve_pending_note_links
 from app.note_versions import cut_version, note_versions
 
 router = APIRouter(prefix="/api/v1", tags=["notes"])
@@ -354,6 +355,40 @@ def move_folder(
     return FolderMoved(moved=len(changes))
 
 
+def _authorize_container_move(
+    session: Session, principal: Principal, note: Note, destination: int | None
+) -> None:
+    """ADR 0017's amendment: leaving a container needs ``MANAGE``, entering one ``WRITE``.
+
+    A personal note's owner has ``MANAGE``; in a workspace only an ``owner`` role does, so an
+    editor cannot move a note out of the workspace. Both refusals are `403`; a destination the
+    caller is not in answers the same as one that does not exist.
+    """
+    source_role = (
+        session.scalars(workspace_role_of(principal, note.workspace_id)).one_or_none()
+        if note.workspace_id is not None
+        else None
+    )
+    if (note_access(principal, note, source_role) or Access.READ) < Access.MANAGE:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=error_body(
+                "note_forbidden",
+                "moving a note out of a workspace needs the owner role in it",
+            ),
+        )
+    if destination is not None:
+        role = session.scalars(workspace_role_of(principal, destination)).one_or_none()
+        if ROLE_ACCESS.get(role or "", Access.READ) < Access.WRITE:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=error_body(
+                    "workspace_forbidden",
+                    "you cannot move notes into that workspace; it needs an editor or owner role",
+                ),
+            )
+
+
 @router.patch("/notes/{ref}", summary="Edit a note, or move it")
 def update_note(
     note: WritableNoteFromRef,
@@ -362,7 +397,12 @@ def update_note(
     response: Response,
     principal: CurrentPrincipal,
 ) -> NoteRead:
-    """Change ``title``, ``body`` and/or ``path``. Omitted fields are left alone.
+    """Change ``title``, ``body``, ``path`` and/or ``workspace_id``. Omitted fields are left alone.
+
+    ``workspace_id`` moves the note to another container (a workspace id, or ``null`` for personal):
+    ``MANAGE`` on the source, ``WRITE`` on the destination, link edges re-resolved inside the new
+    container, ref and path unchanged (ADR 0017's amendment). It must be sent explicitly; sending
+    the note's current container is a no-op.
 
     Moving a note between folders is this route with ``{"path": "…"}`` and nothing else — one
     column, no link rewriting, nothing to break (ADR 0008). There is no separate move endpoint
@@ -402,6 +442,12 @@ def update_note(
     """
     enforce_precondition(session, note, payload)
 
+    moving = "workspace_id" in payload.model_fields_set and (
+        payload.workspace_id != note.workspace_id
+    )
+    if moving:
+        _authorize_container_move(session, principal, note, payload.workspace_id)
+
     changes = payload.changes()
     if payload.format:
         # KAN-1814. After the guard, before anything is applied: a refused write formats nothing,
@@ -421,7 +467,12 @@ def update_note(
     # concurrency token, and a write that moves it without changing anything would invalidate every
     # other client's precondition for no reason. SQLAlchemy would emit no UPDATE anyway; committing
     # only when something changed says so out loud.
-    if changes:
+    if moving:
+        note.workspace_id = payload.workspace_id
+    if changes or moving:
+        if moving:
+            session.flush()
+            rehome_note_links(session, note)
         if "body" in changes:
             reconcile_note_links(session, note)
             cut_version(session, note, principal)

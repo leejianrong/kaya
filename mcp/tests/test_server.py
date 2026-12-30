@@ -20,7 +20,7 @@ from kaya_mcp import TOOL_NAMES
 from kaya_mcp.server import server
 
 
-def test_the_registered_tools_are_exactly_the_frozen_six() -> None:
+def test_the_registered_tools_are_exactly_the_frozen_set() -> None:
     names = {tool.name for tool in anyio.run(server.list_tools)}
     assert names == set(TOOL_NAMES)
 

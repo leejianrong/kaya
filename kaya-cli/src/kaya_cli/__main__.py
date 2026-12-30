@@ -129,7 +129,8 @@ EPILOGUE = (
     "searches title and body; `--fields a,b,c` selects columns on a list, and prose is cut to\n"
     "KAYA_MAX_TEXT_CHARS (default 500) unless `--full`. A note is addressed as NOTE-12, note-12\n"
     "or 12, never by its path. Workspaces (ADR 0017): `workspaces`,\n"
-    "`workspace-get|create|delete`, `members <id>`, `member-add|member-role|member-remove`.\n"
+    "`workspace-get|create|delete`, `members <id>`, `member-add|member-role|member-remove`,\n"
+    "`member-leave <id>`, `whoami`; `note move REF --workspace ID|--personal` moves a note.\n"
     "See docs/SLICES.md and docs/roadmap/BREADBOARD.md."
 )
 
@@ -352,11 +353,25 @@ def _add_note_verbs(note_commands, flags: argparse.ArgumentParser) -> None:
     move = note_commands.add_parser(
         verbs.MOVE,
         parents=[flags],
-        help="file a note at a new path",
-        description="Move a note. One column, no link rewriting, no separate endpoint (ADR 0008).",
+        help="file a note at a new path, or move it to another workspace",
+        description=(
+            "Move a note. A path is one column, no link rewriting, no separate endpoint (ADR "
+            "0008). --workspace ID or --personal moves it to another container (ADR 0017): "
+            "owner on the source, editor or owner on the destination, links re-resolved there, "
+            "ref and path kept. Nothing prompts; the flag is the confirmation."
+        ),
     )
     move.add_argument("ref", help=REF_HELP)
-    move.add_argument("path", help="where to file it, e.g. archive/2026/groceries.md")
+    move.add_argument(
+        "path", nargs="?", default=None, help="where to file it, e.g. archive/2026/groceries.md"
+    )
+    container = move.add_mutually_exclusive_group()
+    container.add_argument(
+        WORKSPACE_FLAG, type=int, default=None, metavar="ID", help="move it into this workspace"
+    )
+    container.add_argument(
+        "--personal", action="store_true", help="move it back to your personal space"
+    )
 
     format_ = note_commands.add_parser(
         verbs.FORMAT,
@@ -612,6 +627,24 @@ def _add_workspace_verbs(commands, flags: argparse.ArgumentParser) -> None:
     )
     remove.add_argument("workspace_id", type=int, metavar="ID", help=WORKSPACE_ID_HELP)
     remove.add_argument("user_id", metavar="USER", help=USER_ID_HELP)
+
+    leave = commands.add_parser(
+        verbs.MEMBER_LEAVE,
+        parents=[flags],
+        help="leave a workspace",
+        description=(
+            "Remove your own membership: `whoami`, then `member-remove` on your id. A 409 if you "
+            "are the last owner; promote someone else first."
+        ),
+    )
+    leave.add_argument("workspace_id", type=int, metavar="ID", help=WORKSPACE_ID_HELP)
+
+    commands.add_parser(
+        verbs.WHOAMI,
+        parents=[flags],
+        help="show your account id and email",
+        description="Show the account behind the credential.",
+    )
 
 
 def _add_corpus_export_import_verbs(commands, flags: argparse.ArgumentParser) -> None:
