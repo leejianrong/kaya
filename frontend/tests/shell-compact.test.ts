@@ -172,6 +172,11 @@ describe('the compact shell', () => {
 
     backlinks.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
     flushSync()
+    // KAY-206 put Graph between the two.
+    const graph = host.querySelector<HTMLElement>('[data-testid="rail-tab-graph"]')!
+    expect(graph.getAttribute('aria-selected')).toBe('true')
+    graph.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+    flushSync()
     expect(history.getAttribute('aria-selected')).toBe('true')
     expect(document.activeElement).toBe(history)
     expect(host.querySelector('[role="tabpanel"]')!.getAttribute('aria-labelledby')).toBe(history.id)
