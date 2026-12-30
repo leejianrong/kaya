@@ -109,6 +109,12 @@ unit-tested without a browser, decide everything; components only consume them.
   caret into the body. There is no title prompt. Shortcut is `N` with the list focused (never inside a
   field), not Ctrl/Cmd+N, which the browser owns. The unsaved-changes question is asked *before* the
   create, and an active search is cleared.
+- **The tree is the Obsidian explorer (KAY-198).** Rows are one 25px line (`--explorer-row-height`, `--explorer-indent`
+  24px, 1px guides); a filename that is not the title's slug is the tooltip, never a second line. An icon toolbar
+  (new note, new folder, sort, auto-reveal, collapse/expand all) sits above the search box. The tree is **one tab stop**
+  (roving `tabindex`) with arrow keys: the model is `visibleRows`/`navigate` in `lib/tree.ts`, pure and tested.
+  Sort, auto-reveal and the closed folders persist per browser (`lib/explorer.ts`). Rows are 44px on coarse pointers
+  and compact; the row menus become a bottom sheet on compact. A search still renders the flat ranked list.
 - **Organising happens in the tree (KAY-168), and `Sidebar.svelte` only asks.** Every row has a `...` menu
   (Move to, Rename; folders also New note here, New subfolder), the keyboard path via Shift+F10/F2; drag
   onto a folder is a pointer shortcut and is off on coarse pointers (it fights scrolling). Moves and renames

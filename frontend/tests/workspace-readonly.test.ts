@@ -68,7 +68,7 @@ describe('the note list', () => {
     expect(has('new-folder-button')).toBe(false)
     expect(has('row-menu-button')).toBe(false)
     expect(has('search-input')).toBe(true)
-    expect(host.textContent).toContain('a.md')
+    expect(host.textContent).toContain('Shared plan')
     expect(host.querySelector('[data-row="note"]')?.getAttribute('draggable')).toBe('false')
   })
 })
