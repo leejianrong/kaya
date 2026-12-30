@@ -19,6 +19,14 @@
   import leftPanelOpen from '@material-symbols/svg-400/outlined/left_panel_open.svg?raw'
   import leftPanelClose from '@material-symbols/svg-400/outlined/left_panel_close.svg?raw'
 
+  import noteAdd from '@material-symbols/svg-400/outlined/note_add.svg?raw'
+  import sortIcon from '@material-symbols/svg-400/outlined/sort.svg?raw'
+  import unfoldLess from '@material-symbols/svg-400/outlined/unfold_less.svg?raw'
+  import unfoldMore from '@material-symbols/svg-400/outlined/unfold_more.svg?raw'
+  import myLocation from '@material-symbols/svg-400/outlined/my_location.svg?raw'
+  import chevronRight from '@material-symbols/svg-400/outlined/chevron_right.svg?raw'
+  import checkIcon from '@material-symbols/svg-400/outlined/check.svg?raw'
+
   export type IconName =
     | 'notes'
     | 'graph'
@@ -30,6 +38,13 @@
     | 'add'
     | 'more'
     | 'new-folder'
+    | 'note-add'
+    | 'sort'
+    | 'collapse'
+    | 'expand'
+    | 'locate'
+    | 'chevron'
+    | 'check'
 
   /** The one `d` attribute of a Material Symbols file. A path is data here, never markup. */
   function pathOf(svg: string): string {
@@ -47,6 +62,13 @@
     add: pathOf(add),
     more: pathOf(moreVert),
     'new-folder': pathOf(createNewFolder),
+    'note-add': pathOf(noteAdd),
+    sort: pathOf(sortIcon),
+    collapse: pathOf(unfoldLess),
+    expand: pathOf(unfoldMore),
+    locate: pathOf(myLocation),
+    chevron: pathOf(chevronRight),
+    check: pathOf(checkIcon),
   }
 </script>
 

@@ -46,6 +46,7 @@ const mounted: unknown[] = []
 beforeEach(() => {
   host = document.createElement('div')
   document.body.append(host)
+  localStorage.clear() // the explorer remembers closed folders, sort and auto-reveal (KAY-198)
 })
 
 afterEach(() => {
@@ -137,13 +138,19 @@ describe('the folder tree', () => {
     expect(links().sort()).toEqual(NOTES.map((found) => found.ref).sort())
   })
 
-  it('nests real folders and labels a leaf with its filename', () => {
+  it('nests real folders and names a leaf by its title, with a count on each folder', () => {
     render(NOTES)
 
     // `journal` → `2026` → `08` → the note. Three nested lists, not three sibling rows.
     const branch = folder('journal').closest('li')!
     expect(branch.querySelector('ul li ul li a[href="/notes/NOTE-1"]')).not.toBeNull()
-    expect(branch.textContent).toContain('weekly-review.md')
+    expect(branch.textContent).toContain('Title NOTE-1')
+    expect(branch.querySelector('button.folder .tally')?.textContent).toBe('1')
+    // A filename that is not the title's slug is the tooltip, never a second line.
+    expect(branch.querySelector('a[href="/notes/NOTE-1"]')?.getAttribute('title')).toBe(
+      'journal/2026/08/weekly-review.md',
+    )
+    expect(host.querySelector('a[href="/notes/NOTE-3"] .sub')).toBeNull()
   })
 
   it('puts a note with no path under a group labelled as the absence of one', () => {
@@ -158,8 +165,8 @@ describe('the folder tree', () => {
     expect(group!.textContent).toContain('2')
     expect(group!.querySelectorAll('a[href^="/notes/"]')).toHaveLength(2)
     expect(group!.textContent).toContain('No path at all')
-    // The ref stands in for the filename it has none of, rather than a blank or a made-up name.
-    expect(group!.textContent).toContain('NOTE-4')
+    // The ref stands in for the filename it has none of, as the tooltip.
+    expect(group!.querySelector('a[href="/notes/NOTE-4"]')?.getAttribute('title')).toBe('NOTE-4')
 
     // And no folder row is an empty or whitespace-only name.
     for (const button of host.querySelectorAll('[data-testid="note-tree"] button.folder')) {
@@ -204,15 +211,15 @@ describe('the folder tree', () => {
 
   it('stops indenting before a deep path runs off the pane', () => {
     render(NOTES)
-    const insets = Array.from(host.querySelectorAll<HTMLElement>('.row')).map((row) =>
-      Number.parseFloat(row.style.paddingLeft),
+    const depths = Array.from(host.querySelectorAll<HTMLElement>('.row')).map((row) =>
+      Number.parseFloat(row.style.getPropertyValue('--depth')),
     )
 
     // `path` is `String(1024)` in migration `0001`, so nesting is unbounded and the indent is not.
-    // The clamp is at eight levels: `0.5 + 8 * 0.7`.
-    expect(Math.max(...insets)).toBeLessThanOrEqual(0.5 + 8 * 0.7)
+    // The clamp is at eight levels (times `--explorer-indent`).
+    expect(Math.max(...depths)).toBe(8)
     // …but it does indent: a flat tree would be a bug of the opposite kind.
-    expect(Math.max(...insets)).toBeGreaterThan(0.5)
+    expect(Math.min(...depths)).toBe(0)
   })
 
   it('keeps two notes that share a path side by side', () => {
@@ -243,10 +250,10 @@ describe('"New note" (KAY-166)', () => {
     return host.querySelector<HTMLButtonElement>('[data-testid="new-note-button"]')!
   }
 
-  it('is a labelled button with a plus icon, and there is no inline prompt', () => {
+  it('is a labelled icon button, and there is no inline prompt', () => {
     renderWithCreate(vi.fn())
 
-    expect(button().textContent?.trim()).toBe('New note')
+    expect(button().getAttribute('aria-label')).toBe('New note')
     expect(button().querySelector('svg[aria-hidden="true"]')).not.toBeNull()
     expect(host.querySelector('[data-testid="create-form"]')).toBeNull()
   })

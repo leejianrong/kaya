@@ -14,7 +14,19 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { buildTree, countNotes, type NoteTree, type TreeNode } from '../src/lib/tree'
+import {
+  ancestorFolders,
+  buildTree,
+  countNotes,
+  filenameDiffers,
+  folderCount,
+  navigate,
+  noteRows,
+  visibleRows,
+  type ExplorerRow,
+  type NoteTree,
+  type TreeNode,
+} from '../src/lib/tree'
 import type { Note } from '../src/lib/types'
 
 function note(ref: string, path: string, title = `Title ${ref}`): Note {
@@ -154,17 +166,18 @@ describe('where each awkward path goes', () => {
 describe('order and labelling', () => {
   it('puts folders before leaves and sorts each group by name', () => {
     const tree = buildTree([
-      note('NOTE-1', 'zebra.md'),
+      note('NOTE-1', 'zebra.md', 'Zebra'),
       note('NOTE-2', 'design/a.md'),
-      note('NOTE-3', 'apple.md'),
+      note('NOTE-3', 'apple.md', 'Apple'),
       note('NOTE-4', 'archive/a.md'),
     ])
 
-    expect(tree.roots.map((node) => (node.kind === 'folder' ? `${node.name}/` : node.filename))).toEqual([
+    // Leaves sort by the title the row shows, not the filename.
+    expect(tree.roots.map((node) => (node.kind === 'folder' ? `${node.name}/` : node.note.title))).toEqual([
       'archive/',
       'design/',
-      'apple.md',
-      'zebra.md',
+      'Apple',
+      'Zebra',
     ])
   })
 
@@ -189,5 +202,105 @@ describe('order and labelling', () => {
     const tree = buildTree([note('NOTE-1', '')])
     expect(tree.unpathed).toHaveLength(1)
     expect(tree.roots).toEqual([])
+  })
+})
+
+describe('sort orders (KAY-198)', () => {
+  const dated = (ref: string, path: string, title: string, created: string, updated: string): Note => ({
+    ...note(ref, path, title),
+    created_at: created,
+    updated_at: updated,
+  })
+  const SET = [
+    dated('NOTE-1', 'a.md', 'Note 10', '2026-01-03T00:00:00Z', '2026-03-01T00:00:00Z'),
+    dated('NOTE-2', 'b.md', 'Note 2', '2026-01-01T00:00:00Z', '2026-05-01T00:00:00Z'),
+    dated('NOTE-3', 'c.md', 'Apple', '2026-01-02T00:00:00Z', '2026-04-01T00:00:00Z'),
+  ]
+  const titles = (order: Parameters<typeof buildTree>[2]): string[] =>
+    buildTree(SET, [], order).roots.flatMap((node) => (node.kind === 'note' ? [node.note.title] : []))
+
+  it('orders names naturally, and reverses them', () => {
+    expect(titles('name-asc')).toEqual(['Apple', 'Note 2', 'Note 10'])
+    expect(titles('name-desc')).toEqual(['Note 10', 'Note 2', 'Apple'])
+  })
+
+  it('orders by modified and created time', () => {
+    expect(titles('modified-desc')).toEqual(['Note 2', 'Apple', 'Note 10'])
+    expect(titles('modified-asc')).toEqual(['Note 10', 'Apple', 'Note 2'])
+    expect(titles('created-desc')).toEqual(['Note 10', 'Apple', 'Note 2'])
+    expect(titles('created-asc')).toEqual(['Note 2', 'Apple', 'Note 10'])
+  })
+
+  it('keeps folders before notes, by name, under a date order', () => {
+    const mixed = buildTree([...SET, note('NOTE-4', 'zeta/x.md'), note('NOTE-5', 'beta/x.md')], [], 'modified-desc')
+    expect(mixed.roots.map((node) => (node.kind === 'folder' ? node.name : node.note.title))).toEqual([
+      'beta',
+      'zeta',
+      'Note 2',
+      'Apple',
+      'Note 10',
+    ])
+  })
+})
+
+describe('explorer helpers (KAY-198)', () => {
+  const tree = buildTree([
+    note('NOTE-1', 'a/b/one.md'),
+    note('NOTE-2', 'a/two.md'),
+    note('NOTE-3', 'top.md'),
+    note('NOTE-4', ''),
+  ])
+
+  it('counts every note under a folder, however deep', () => {
+    const a = tree.roots[0]
+    expect(a.kind === 'folder' && folderCount(a)).toBe(2)
+  })
+
+  it('lists the folders above a note, outermost first', () => {
+    expect(ancestorFolders('a/b/one.md')).toEqual(['a', 'a/b'])
+    expect(ancestorFolders('top.md')).toEqual([])
+    expect(ancestorFolders('')).toEqual([])
+  })
+
+  it('says when a filename is not the title slug', () => {
+    expect(filenameDiffers({ ...note('NOTE-1', 'a/my-note.md', 'My note') })).toBe(false)
+    expect(filenameDiffers({ ...note('NOTE-1', 'a/other.md', 'My note') })).toBe(true)
+    expect(filenameDiffers({ ...note('NOTE-1', '', 'My note') })).toBe(false)
+  })
+
+  describe('arrow-key movement', () => {
+    const rows = (closed: string[] = []): ExplorerRow[] => visibleRows(tree, new Set(closed))
+    const ids = (list: ExplorerRow[]): string[] => list.map((row) => `${row.kind}:${row.id}`)
+
+    it('walks the visible rows in screen order, unpathed last', () => {
+      expect(ids(rows())).toEqual(['folder:a', 'folder:a/b', 'note:NOTE-1', 'note:NOTE-2', 'note:NOTE-3', 'note:NOTE-4'])
+      expect(ids(rows(['a']))).toEqual(['folder:a', 'note:NOTE-3', 'note:NOTE-4'])
+    })
+
+    it('moves with Up, Down, Home and End and stops at the ends', () => {
+      const r = rows()
+      const at = (key: Parameters<typeof navigate>[2], id: string, kind: 'note' | 'folder' = 'note') => navigate(r, { kind, id }, key)
+      expect(at('ArrowDown', 'NOTE-1')).toMatchObject({ type: 'focus', row: { id: 'NOTE-2' } })
+      expect(at('ArrowUp', 'NOTE-2')).toMatchObject({ type: 'focus', row: { id: 'NOTE-1' } })
+      expect(at('Home', 'NOTE-3')).toMatchObject({ row: { id: 'a' } })
+      expect(at('End', 'NOTE-1')).toMatchObject({ row: { id: 'NOTE-4' } })
+      expect(at('ArrowUp', 'a', 'folder')).toBeNull()
+      expect(at('ArrowDown', 'NOTE-4')).toBeNull()
+    })
+
+    it('Right opens a closed folder, then steps into it; Left closes, then steps out', () => {
+      const closedRows = rows(['a'])
+      expect(navigate(closedRows, { kind: 'folder', id: 'a' }, 'ArrowRight')).toEqual({ type: 'toggle', id: 'a', open: true })
+      const openRows = rows()
+      expect(navigate(openRows, { kind: 'folder', id: 'a' }, 'ArrowRight')).toMatchObject({ type: 'focus', row: { id: 'a/b' } })
+      expect(navigate(openRows, { kind: 'folder', id: 'a' }, 'ArrowLeft')).toEqual({ type: 'toggle', id: 'a', open: false })
+      expect(navigate(openRows, { kind: 'note', id: 'NOTE-1' }, 'ArrowLeft')).toMatchObject({ row: { id: 'a/b' } })
+      expect(navigate(closedRows, { kind: 'folder', id: 'a' }, 'ArrowLeft')).toBeNull()
+      expect(navigate(openRows, { kind: 'note', id: 'NOTE-1' }, 'ArrowRight')).toBeNull()
+    })
+
+    it('a search is a flat list with no folders', () => {
+      expect(ids(noteRows([note('NOTE-9', 'x/y.md')]))).toEqual(['note:NOTE-9'])
+    })
   })
 })

@@ -35,6 +35,7 @@ const mounted: unknown[] = []
 beforeEach(() => {
   host = document.createElement('div')
   document.body.append(host)
+  localStorage.clear() // the explorer remembers closed folders (KAY-198)
 })
 
 afterEach(() => {

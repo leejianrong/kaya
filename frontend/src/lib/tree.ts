@@ -90,7 +90,11 @@ export interface NoteTree {
  * onto the plain form; a path that is *entirely* separators or blanks therefore has no segments left
  * and is `unpathed`, which is the same place `''` goes and the same thing it means.
  */
-export function buildTree(notes: Note[], placeholders: readonly string[] = []): NoteTree {
+export function buildTree(
+  notes: Note[],
+  placeholders: readonly string[] = [],
+  sort: SortOrder = 'name-asc',
+): NoteTree {
   const root: Builder = { folders: new Map(), leaves: [] }
   const unpathed: Note[] = []
 
@@ -132,7 +136,7 @@ export function buildTree(notes: Note[], placeholders: readonly string[] = []): 
     level.leaves.push({ kind: 'note', note, filename })
   }
 
-  return { roots: finish(root), unpathed }
+  return { roots: finish(root, sort), unpathed: sortNotes(unpathed, sort) }
 }
 
 /** Every note in the tree, leaves and unpathed together. The lossless-about-notes invariant. */
@@ -148,30 +152,209 @@ interface Builder {
   key?: string
 }
 
+/** The explorer's sort orders (KAY-198). Date orders sort notes only; folders stay by name. */
+export type SortOrder =
+  | 'name-asc'
+  | 'name-desc'
+  | 'modified-desc'
+  | 'modified-asc'
+  | 'created-desc'
+  | 'created-asc'
+
+export const SORT_ORDERS: readonly { value: SortOrder; label: string }[] = [
+  { value: 'name-asc', label: 'File name (A to Z)' },
+  { value: 'name-desc', label: 'File name (Z to A)' },
+  { value: 'modified-desc', label: 'Modified time (new to old)' },
+  { value: 'modified-asc', label: 'Modified time (old to new)' },
+  { value: 'created-desc', label: 'Created time (new to old)' },
+  { value: 'created-asc', label: 'Created time (old to new)' },
+]
+
+/** What a note row shows as its name: the title, or the ref when the title is blank. */
+export function noteLabel(note: Note): string {
+  return note.title === '' ? note.ref : note.title
+}
+
+/** Alphabetical with digit runs read as numbers (`Note 2` before `Note 10`), as a file browser does. */
+function naturalCompare(left: string, right: string): number {
+  return left.localeCompare(right, undefined, { numeric: true })
+}
+
+function byTime(field: 'updated_at' | 'created_at', sign: 1 | -1) {
+  return (left: Note, right: Note): number =>
+    sign * (Date.parse(left[field]) - Date.parse(right[field])) || left.ref.localeCompare(right.ref)
+}
+
+function noteComparator(sort: SortOrder): (left: Note, right: Note) => number {
+  switch (sort) {
+    case 'modified-desc':
+      return byTime('updated_at', -1)
+    case 'modified-asc':
+      return byTime('updated_at', 1)
+    case 'created-desc':
+      return byTime('created_at', -1)
+    case 'created-asc':
+      return byTime('created_at', 1)
+    default: {
+      const sign = sort === 'name-desc' ? -1 : 1
+      return (left, right) =>
+        sign * naturalCompare(noteLabel(left), noteLabel(right)) || left.ref.localeCompare(right.ref)
+    }
+  }
+}
+
+function sortNotes(notes: Note[], sort: SortOrder): Note[] {
+  return [...notes].sort(noteComparator(sort))
+}
+
 /**
  * Turn the builder into sorted `TreeNode`s: folders first, then leaves.
  *
  * Folders before files is the convention every file browser uses, and the alternative — one
  * alphabetical run — puts `design/` between `apple.md` and `zebra.md` where nobody looks for it.
- * Within each group, `localeCompare` on the displayed name, then the ref, so two notes with the same
- * path have a stable order rather than a fetch-order-dependent one.
+ * Leaves sort by the name the row *shows* (the title), then the ref, so two notes with the same
+ * title have a stable order rather than a fetch-order-dependent one.
  */
-function finish(level: Builder): TreeNode[] {
+function finish(level: Builder, sort: SortOrder): TreeNode[] {
+  const sign = sort === 'name-desc' ? -1 : 1
   const folders: FolderNode[] = Array.from(level.folders.entries())
     .map(([name, child]) => ({
       kind: 'folder' as const,
       name,
       key: child.key ?? name,
-      children: finish(child),
+      children: finish(child, sort),
     }))
-    .sort((left, right) => left.name.localeCompare(right.name))
+    .sort((left, right) => sign * naturalCompare(left.name, right.name))
 
-  const leaves = [...level.leaves].sort(
-    (left, right) =>
-      left.filename.localeCompare(right.filename) || left.note.ref.localeCompare(right.note.ref),
-  )
+  const compare = noteComparator(sort)
+  const leaves = [...level.leaves].sort((left, right) => compare(left.note, right.note))
 
   return [...folders, ...leaves]
+}
+
+/** How many notes sit anywhere under a folder: the count shown beside its name. */
+export function folderCount(node: FolderNode): number {
+  return node.children.reduce(
+    (total, child) => total + (child.kind === 'folder' ? folderCount(child) : 1),
+    0,
+  )
+}
+
+/** Whether a note's filename is something other than its title's slug (worth a tooltip). */
+export function filenameDiffers(note: Note): boolean {
+  const segments = pathSegments(note.path)
+  return segments.length > 0 && segments[segments.length - 1] !== `${slugify(note.title)}.md`
+}
+
+/** Every folder key that holds a note at `path`, outermost first (`a/b/c.md` gives `a`, `a/b`). */
+export function ancestorFolders(path: string): string[] {
+  const keys: string[] = []
+  let prefix = ''
+  for (const segment of pathSegments(folderOf(path))) {
+    prefix = prefix === '' ? segment : `${prefix}/${segment}`
+    keys.push(prefix)
+  }
+  return keys
+}
+
+/** One visible row of the explorer, in screen order: what arrow-key movement walks. */
+export interface ExplorerRow {
+  kind: 'note' | 'folder'
+  /** The note's ref, or the folder's key. */
+  id: string
+  /** The enclosing folder's key, `''` at the top level. */
+  parent: string
+  /** Folders only: whether its children are showing. */
+  open: boolean
+}
+
+export const rowKey = (row: Pick<ExplorerRow, 'kind' | 'id'>): string => `${row.kind}:${row.id}`
+
+/** The rows the tree shows given which folders are closed; unpathed notes come last. */
+export function visibleRows(tree: NoteTree, closed: ReadonlySet<string>): ExplorerRow[] {
+  const rows: ExplorerRow[] = []
+  const walk = (nodes: TreeNode[], parent: string): void => {
+    for (const node of nodes) {
+      if (node.kind === 'note') {
+        rows.push({ kind: 'note', id: node.note.ref, parent, open: false })
+        continue
+      }
+      const open = !closed.has(node.key)
+      rows.push({ kind: 'folder', id: node.key, parent, open })
+      if (open) {
+        walk(node.children, node.key)
+      }
+    }
+  }
+  walk(tree.roots, '')
+  for (const note of tree.unpathed) {
+    rows.push({ kind: 'note', id: note.ref, parent: '', open: false })
+  }
+  return rows
+}
+
+/** A search's rows: the flat ranked list, no folders. */
+export function noteRows(notes: readonly Note[]): ExplorerRow[] {
+  return notes.map((note) => ({ kind: 'note', id: note.ref, parent: '', open: false }))
+}
+
+export type NavKey = 'ArrowDown' | 'ArrowUp' | 'ArrowLeft' | 'ArrowRight' | 'Home' | 'End'
+
+export const NAV_KEYS: ReadonlySet<string> = new Set([
+  'ArrowDown',
+  'ArrowUp',
+  'ArrowLeft',
+  'ArrowRight',
+  'Home',
+  'End',
+])
+
+export type NavAction =
+  | { type: 'focus'; row: ExplorerRow }
+  | { type: 'toggle'; id: string; open: boolean }
+
+/**
+ * What an arrow key does on the focused row (the WAI-ARIA tree pattern): Up/Down/Home/End move,
+ * Right opens a closed folder or steps into an open one, Left closes an open folder or steps out to
+ * the parent. `null` when the key does nothing there.
+ */
+export function navigate(
+  rows: readonly ExplorerRow[],
+  from: Pick<ExplorerRow, 'kind' | 'id'>,
+  key: NavKey,
+): NavAction | null {
+  const at = rows.findIndex((row) => row.kind === from.kind && row.id === from.id)
+  if (at === -1) {
+    return null
+  }
+  const row = rows[at]
+  const focus = (index: number): NavAction | null =>
+    rows[index] === undefined || index === at ? null : { type: 'focus', row: rows[index] }
+  switch (key) {
+    case 'ArrowDown':
+      return focus(at + 1)
+    case 'ArrowUp':
+      return focus(at - 1)
+    case 'Home':
+      return focus(0)
+    case 'End':
+      return focus(rows.length - 1)
+    case 'ArrowRight':
+      if (row.kind !== 'folder') {
+        return null
+      }
+      if (!row.open) {
+        return { type: 'toggle', id: row.id, open: true }
+      }
+      return rows[at + 1]?.parent === row.id ? focus(at + 1) : null
+    case 'ArrowLeft': {
+      if (row.kind === 'folder' && row.open) {
+        return { type: 'toggle', id: row.id, open: false }
+      }
+      const parent = rows.findIndex((found) => found.kind === 'folder' && found.id === row.parent)
+      return row.parent === '' || parent === -1 ? null : focus(parent)
+    }
+  }
 }
 
 /** Segments of a path with blanks and doubled separators dropped, as `buildTree` reads one. */
