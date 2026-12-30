@@ -55,7 +55,7 @@ test('the Links button opens a sheet with two tabs, and every way out returns fo
     await expect(sheet.getByRole('tab', { name: 'History' })).toHaveAttribute('aria-selected', 'true')
     await expect(sheet.getByRole('tab', { name: 'History' })).toBeFocused()
     await expect(sheet.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', /tab-history$/)
-    await page.keyboard.press('ArrowLeft')
+    await page.keyboard.press('Home')
     await expect(sheet.getByRole('tab', { name: 'Backlinks' })).toHaveAttribute('aria-selected', 'true')
 
     // Escape closes and focus returns to the opener.
