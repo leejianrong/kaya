@@ -1325,8 +1325,32 @@ import type { EditorCommands } from '../lib/toolbar'
 
   /* KAN-1818, compact: Save/Delete are touch targets. */
   @media (max-width: 599.98px) {
+    .pane {
+      gap: 0.75rem;
+      padding: 0.5rem 1rem 1rem;
+    }
+
     .bar button {
       min-height: 2.75rem;
+    }
+
+    /* KAY-209/KAY-188: the title and the path are fields a thumb must hit (they were 39px and 28px). */
+    .title-input,
+    .path-input {
+      min-height: 2.75rem;
+    }
+
+    .title-input {
+      font-size: var(--type-headline-small-size);
+    }
+
+    .meta {
+      align-items: center;
+      gap: 0.25rem 0.75rem;
+    }
+
+    .stamp {
+      display: none;
     }
 
     /* A keyboard shortcut hint means nothing on a phone, and the room matters with the keyboard up. */

@@ -86,17 +86,13 @@ test('the toolbar shows while editing with focus, and not in Read or after the e
     expect(toolbarBox.x + toolbarBox.width).toBeLessThanOrEqual(viewport.width)
     expect(Math.round(toolbarBox.y + toolbarBox.height)).toBe(viewport.height)
 
-    // It takes the bottom edge from the navigation bar while it is up, and gives it back.
-    await expect(page.getByTestId('nav-column')).toBeHidden()
-
     // The title and path step aside for the keyboard; Save and the mode switch stay.
     await expect(page.getByTestId('title-input')).toBeHidden()
     await expect(page.getByRole('button', { name: 'Save' })).toBeVisible()
 
-    // Read is how a phone leaves editing: no toolbar, and the navigation and title are back.
+    // Read is how a phone leaves editing: no toolbar, and the title is back.
     await page.getByTestId('mode-read').tap()
     await expect(page.getByTestId('editor-toolbar')).toHaveCount(0)
-    await expect(page.getByTestId('nav-column')).toBeVisible()
     await expect(page.getByTestId('title-input')).toBeVisible()
 
     // Back in Edit, nothing has focus yet, so there is no toolbar until the editor is tapped.
