@@ -301,6 +301,8 @@ def _add_note_verbs(note_commands, flags: argparse.ArgumentParser) -> None:
         help="continue after the `next_cursor` a previous page printed; pass the same --q",
     )
 
+    _add_container_filter(listing)
+
     get = note_commands.add_parser(
         verbs.GET,
         parents=[flags],
@@ -447,6 +449,7 @@ def _add_note_verbs(note_commands, flags: argparse.ArgumentParser) -> None:
     )
     trash.add_argument(LIMIT_FLAG, type=context.positive_limit, default=None, metavar="N")
     trash.add_argument(CURSOR_FLAG, default=None, metavar="CURSOR")
+    _add_container_filter(trash)
 
     restore = note_commands.add_parser(
         verbs.RESTORE,
@@ -548,6 +551,19 @@ def _add_link_verbs(commands, flags: argparse.ArgumentParser) -> None:
 ROLE_CHOICES = ("viewer", "editor", "owner")
 """ADR 0017's three roles, for `--help` and an early usage error. The API owns the rule
 (`VALID_ROLES`); this is only the spelling argparse needs to list them."""
+
+
+def _add_container_filter(parser: argparse.ArgumentParser) -> None:
+    """``--workspace ID`` | ``--personal`` on a list read (KAY-175): one container instead of every
+    note you can read. Neither flag is today's behaviour."""
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument(
+        WORKSPACE_FLAG, type=int, default=None, metavar="ID", help="only this workspace's notes"
+    )
+    group.add_argument(
+        "--personal", action="store_true", help="only your personal notes (no workspace)"
+    )
+
 
 WORKSPACE_ID_HELP = "the workspace's numeric id (it has no ref); see `workspaces`"
 USER_ID_HELP = "the member's account id (a uuid), as `members` prints it"

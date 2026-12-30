@@ -101,6 +101,27 @@ def test_note_list_forwards_cursor_and_limit_next_to_q(answering) -> None:
     assert dict(seen[0].url.params) == {"q": "reading", "cursor": "abc", "limit": "5"}
 
 
+@pytest.mark.parametrize("verb", [["note", "list"], ["note", "trash"]])
+@pytest.mark.parametrize(
+    ("flags", "params"),
+    [(["--workspace", "4"], {"workspace_id": "4"}), (["--personal"], {"workspace_id": "personal"})],
+)
+def test_list_reads_forward_the_container_filter(verb, flags, params, answering) -> None:
+    """KAY-175: ``--workspace ID`` / ``--personal`` reach the wire as ``?workspace_id=``."""
+    seen = answering(200, NOTES)
+
+    assert main([*verb, *flags]) == 0
+    assert dict(seen[0].url.params) == params
+
+
+@pytest.mark.parametrize("verb", [["note", "list"], ["note", "trash"]])
+def test_the_container_filter_flags_are_exclusive(verb, answering) -> None:
+    seen = answering(200, NOTES)
+
+    assert main([*verb, "--workspace", "4", "--personal"]) == 2
+    assert seen == []
+
+
 def test_note_list_prints_the_next_cursor_when_there_is_one(capsys, answering) -> None:
     answering(200, {**NOTES, "next_cursor": "abc"})
     main(["note", "list", "--limit", "1", "--format", "json"])
