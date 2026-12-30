@@ -110,7 +110,9 @@ name = "kaya-client"
 # `move_note` gain `workspace_id` / `personal` to move a note between containers.
 # 0.27.0 — KAY-175: `list_notes` and `list_trash` take `workspace_id` / `personal`, sent as
 # `?workspace_id=<id>|personal`.
-version = "0.28.0"
+# 0.29.0 — KAY-219 (ADR 0019): `note_tree` (one folder level, grouped client-side) and `every_note`
+# takes `workspace_id` / `personal`.
+version = "0.29.0"
 description = "The shared core for kaya: the API client and the one payload-shaping seam"
 readme = "README.md"
 license = "Apache-2.0"

@@ -88,6 +88,7 @@ from kaya_client import KayaError, config, render, render_error
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import Tool as AdvertisedTool
+from mcp_types import ToolAnnotations
 
 from kaya_mcp import __version__, tools
 from kaya_mcp.schema import compact_schema
@@ -270,5 +271,55 @@ def list_workspaces(fields: list[str] | None = None) -> dict[str, Any]:
     try:
         payload = tools.list_workspaces()
         return render(payload, fields=fields, text_limit=_text_limit(), fmt="data")
+    except KayaError as failure:
+        _fail(failure)
+
+
+@server.tool(annotations=ToolAnnotations(readOnlyHint=True))
+def list_tree(
+    path: str | None = None,
+    workspace: int | None = None,
+    personal: bool = False,
+    fields: list[str] | None = None,
+) -> dict[str, Any]:
+    """One level of the folder tree under `path` (root if omitted): subfolders with the number of
+    notes beneath each (`kind: folder`), then the notes filed directly there (`kind: note`, with
+    `ref`). Open a folder by passing its `path` back. `workspace` or `personal=True` picks one
+    container, as on `list_notes`."""
+    try:
+        payload = tools.list_tree(path, workspace, personal)
+        return render(payload, fields=fields, text_limit=_text_limit(), fmt="data")
+    except KayaError as failure:
+        _fail(failure)
+
+
+@server.tool(annotations=ToolAnnotations(destructiveHint=False, idempotentHint=True))
+def move_note(ref: str, path: str) -> dict[str, Any]:
+    """File a note at a new `path`, e.g. `archive/2026/groceries.md`. Only the path changes: the
+    ref, title, body and links stay (links resolve by ref, so nothing is rewritten)."""
+    try:
+        payload = tools.move_note(ref, path)
+        return render(payload, text_limit=_text_limit(), fmt="data")
+    except KayaError as failure:
+        _fail(failure)
+
+
+@server.tool(annotations=ToolAnnotations(destructiveHint=True, idempotentHint=True))
+def delete_note(ref: str) -> dict[str, Any]:
+    """Move a note to the trash. It leaves lists, search and links but keeps its ref and history;
+    `restore_note` brings it back. Permanent deletion is not available over MCP."""
+    try:
+        payload = tools.delete_note(ref)
+        return render(payload, text_limit=_text_limit(), fmt="data")
+    except KayaError as failure:
+        _fail(failure)
+
+
+@server.tool(annotations=ToolAnnotations(destructiveHint=False, idempotentHint=True))
+def restore_note(ref: str) -> dict[str, Any]:
+    """Take a trashed note out of the trash, whole, with its ref, links and history."""
+    try:
+        payload = tools.restore_note(ref)
+        return render(payload, text_limit=_text_limit(), fmt="data")
     except KayaError as failure:
         _fail(failure)
