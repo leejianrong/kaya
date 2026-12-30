@@ -285,8 +285,13 @@ FORMAT_CHECK_SEGMENT = "/format-check"
 FORMAT_CHECK_NOUN = "format check"
 FORMAT_CHECK_ENVELOPE = "format_checks"
 FORMAT_CHECK_COLUMNS = ("changed", "changed_lines")
-"""ADR 0017's request field, on `create_note` alone (it replaced ADR 0011's `team_id`).
-`NoteUpdate` gains no way to move a note between containers: that is a later card's own verb."""
+"""ADR 0017's request field. On `create_note` it picks the container; on `PATCH` (its amendment)
+it moves the note there, an explicit ``null`` meaning personal, so `update_note` sends it only when
+a caller names ``workspace_id`` or ``personal``."""
+ME_PATH = "/api/v1/me"
+ACCOUNT_NOUN = "account"
+ACCOUNT_ENVELOPE = "accounts"
+ACCOUNT_COLUMNS = ("user_id", "email")
 
 EXPORT_NOUN = "export"
 EXPORT_ENVELOPE = "exports"
@@ -480,11 +485,18 @@ class KayaClient:
         title: str | None = None,
         body: str | None = None,
         path: str | None = None,
+        workspace_id: int | None = None,
+        personal: bool = False,
         if_updated_at: str | None = None,
         format: bool = False,  # noqa: A002 - the wire field's own name (KAN-1814)
         format_hint: bool = False,
     ) -> Payload:
         """``PATCH /api/v1/notes/{ref}``. Omitted fields are left alone; the note comes back whole.
+
+        ``workspace_id`` moves the note into that workspace and ``personal=True`` back to the
+        caller's personal space (ADR 0017's amendment: `MANAGE` on the source, `WRITE` on the
+        destination, enforced by the API). Both at once is a ``UsageError``. Neither is the default
+        and sends no container at all.
 
         **``format=True`` (KAN-1816) is explicit and never implied.** The server formats the body
         (the one supplied, or the stored one) and saves once under the same guard. Without it a
@@ -514,6 +526,11 @@ class KayaClient:
         ADR 0009 exists for — a human or an agent editing a note somebody else changed an hour ago.
         """
         changes = self._content(title, body, path, required=False)
+        if workspace_id is not None and personal:
+            raise UsageError("name a workspace or personal, not both", arg=WORKSPACE_ID_FIELD)
+        moving = workspace_id is not None or personal
+        if moving:
+            changes[WORKSPACE_ID_FIELD] = workspace_id
         if not changes and not format:
             raise UsageError(
                 f"nothing to change — name at least one of {', '.join(CONTENT_FIELDS)}",
@@ -586,7 +603,14 @@ class KayaClient:
             return saved
         return saved.with_format_hint(lines)
 
-    def move_note(self, ref: str, path: str) -> Payload:
+    def move_note(
+        self,
+        ref: str,
+        path: str | None = None,
+        *,
+        workspace_id: int | None = None,
+        personal: bool = False,
+    ) -> Payload:
         """Move a note to ``path``. **The same request ``update_note`` makes**, deliberately.
 
         ADR 0008: moving a note *is* a `PATCH` to one column, with no link rewriting and no separate
@@ -604,7 +628,7 @@ class KayaClient:
         one here would be offering a flag that silently does nothing, which is worse than not
         offering it: a caller who sent it would believe they had a guarantee they do not have.
         """
-        return self.update_note(ref, path=path)
+        return self.update_note(ref, path=path, workspace_id=workspace_id, personal=personal)
 
     def delete_note(self, ref: str) -> Payload:
         """``DELETE /api/v1/notes/{ref}``: **moves the note to the trash** since KAY-139
@@ -1060,10 +1084,24 @@ class KayaClient:
             self._request("PATCH", self._member_path(workspace_id, user_id), {"role": role})
         )
 
+    def whoami(self) -> Payload:
+        """``GET /api/v1/me``: the caller's account id and email."""
+        return Payload.entity(
+            noun=ACCOUNT_NOUN,
+            envelope_key=ACCOUNT_ENVELOPE,
+            record=self._request("GET", ME_PATH),
+            columns=ACCOUNT_COLUMNS,
+        )
+
+    def leave_workspace(self, workspace_id: int) -> Payload:
+        """Remove the caller's own membership: ``whoami`` then ``remove_member``. The API answers
+        `409` when the caller is the workspace's last owner, which is the refusal to surface."""
+        me = self._request("GET", ME_PATH)
+        return self.remove_member(workspace_id, str(me["user_id"]))
+
     def remove_member(self, workspace_id: int, user_id: str) -> Payload:
-        """``DELETE .../members/{user}``. Anyone may remove themselves (leave); another member needs
-        the owner role. There is no separate ``leave`` here: the client cannot name "me", because
-        the API has no endpoint that says who the caller is (a follow-up on KAY-175)."""
+        """``DELETE .../members/{user}``. Anyone may remove themselves (leave, see
+        ``leave_workspace``); another member needs the owner role."""
         self._request("DELETE", self._member_path(workspace_id, user_id))
         return Payload.entity(
             noun=MEMBER_NOUN,

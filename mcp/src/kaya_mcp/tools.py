@@ -121,3 +121,13 @@ def get_backlinks(ref: str) -> Payload:
     """
     with _client() as client:
         return client.backlinks(ref)
+
+
+def list_workspaces() -> Payload:
+    """`list_workspaces` (ADR 0019, KAY-223): the workspaces the caller belongs to, with their role.
+
+    Read-only on purpose. Membership changes (`member-add|role|remove|leave`) are CLI and REST only
+    (ADR 0019 §Rules carried forward 5), so no tool here may grow one.
+    """
+    with _client() as client:
+        return client.list_workspaces()

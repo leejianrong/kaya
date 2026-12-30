@@ -52,6 +52,17 @@ def test_list_notes_returns_the_shaped_payload(answering) -> None:
     assert result.structured_content["summary"] == {"count": 2}
 
 
+def test_list_workspaces_returns_the_callers_workspaces_with_their_role(answering) -> None:
+    seen = answering(
+        200,
+        [{"id": 4, "name": "Platform", "role": "owner", "created_at": "x", "updated_at": "x"}],
+    )
+    result = call("list_workspaces")
+    assert result.is_error is False
+    assert result.structured_content["workspaces"][0]["role"] == "owner"
+    assert seen[0].url.path == "/api/v1/workspaces"
+
+
 def test_list_notes_pages_with_limit_and_cursor(answering) -> None:
     seen = answering(200, {**NOTES, "next_cursor": "abc"})
     result = call("list_notes", limit=1, cursor="prev")

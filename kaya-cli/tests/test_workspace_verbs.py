@@ -3,9 +3,10 @@ call, and what comes back is what ``render`` printed. Shaping is pinned in `kaya
 
 import json
 
+import httpx
 import pytest
 
-from kaya_cli.__main__ import build_parser, main
+from kaya_cli.__main__ import main
 
 WS = {
     "id": 4,
@@ -104,6 +105,29 @@ def test_note_create_workspace_still_sends_workspace_id(answering) -> None:
     assert json.loads(seen[-1].content)["workspace_id"] == 4
 
 
-def test_there_is_no_leave_verb_yet() -> None:
-    # Needs the caller's own account id; the API has no endpoint that says who that is.
-    assert "member-leave" not in build_parser().format_help()
+def test_whoami_reads_me(capsys, answering) -> None:
+    seen = answering(200, {"user_id": USER, "email": "a@b.co"})
+    assert main(["whoami"]) == 0
+    assert wire(seen) == [("GET", "/api/v1/me")]
+    assert "a@b.co" in capsys.readouterr().out
+
+
+def test_member_leave_is_whoami_then_remove_member(fake_api) -> None:
+    def handler(request):
+        if request.method == "GET":
+            return httpx.Response(200, json={"user_id": USER, "email": "a@b.co"})
+        return httpx.Response(204)
+
+    seen = fake_api(handler)
+    assert main(["member-leave", "4"]) == 0
+    assert wire(seen) == [("GET", "/api/v1/me"), ("DELETE", f"/api/v1/workspaces/4/members/{USER}")]
+
+
+def test_member_leave_as_the_last_owner_is_a_409_exit(fake_api) -> None:
+    def handler(request):
+        if request.method == "GET":
+            return httpx.Response(200, json={"user_id": USER, "email": "a@b.co"})
+        return httpx.Response(409, json={"error": {"code": "last_owner", "message": "no"}})
+
+    fake_api(handler)
+    assert main(["member-leave", "4"]) == 6
