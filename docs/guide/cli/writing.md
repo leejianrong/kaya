@@ -236,6 +236,22 @@ kaya import-all ./vault      # every *.md file under the directory, recursively
 it's created, so a link named before its target has been walked is simply unresolved until the
 target arrives, the same reconciliation an ordinary edit already gets.
 
+## Attachments
+
+`attach` uploads a file to a note and prints the markdown that references it. It never edits the
+body; put the reference there yourself:
+
+```bash
+kaya attach NOTE-12 ./diagram.png        # the `markdown` column is ![diagram.png](/api/v1/notes/...)
+kaya note append NOTE-12 "![diagram.png](/api/v1/notes/NOTE-12/attachments/7)"
+kaya attachments NOTE-12                 # id, filename, type, size, markdown
+kaya attachment-get NOTE-12 7 --out ./diagram.png
+kaya attachment-delete NOTE-12 7         # the file, not the links to it; no prompt
+```
+
+Images, PDF, ZIP, JSON, text, Markdown and CSV are accepted up to the server's size cap, and you
+need write access to the note. There are no attachment tools over MCP yet.
+
 ## Recap
 
 ```bash

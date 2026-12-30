@@ -602,3 +602,52 @@ def test_purging_a_note_without_attachments_never_touches_storage(
 
     assert client.delete(f"{path}/purge", headers=auth()).status_code == 204
     assert storage.delete_calls == []
+
+
+# --- KAY-229: delete one attachment ---------------------------------------------------------------
+
+
+def test_deleting_an_attachment_removes_row_and_object(
+    client: Any, storage: FakeObjectStorage
+) -> None:
+    note = create_note(client)
+    created = upload(client, note["ref"]).json()
+    path = f"{NOTES}/{note['ref']}/attachments/{created['id']}"
+
+    assert client.delete(path, headers=auth()).status_code == 204
+
+    assert storage.objects == {}
+    assert client.get(path, headers=auth()).status_code == 404
+    assert _attachment_rows() == 0
+
+
+def test_deleting_survives_storage_being_down(client: Any, storage: FakeObjectStorage) -> None:
+    note = create_note(client)
+    created = upload(client, note["ref"]).json()
+    storage.available = False
+
+    response = client.delete(f"{NOTES}/{note['ref']}/attachments/{created['id']}", headers=auth())
+
+    assert response.status_code == 204
+    assert _attachment_rows() == 0
+
+
+def test_an_attachment_cannot_be_deleted_through_another_note_or_by_a_stranger(
+    client: Any, storage: FakeObjectStorage
+) -> None:
+    """**[mutate]** the same `note_id` clause as the fetch: drop it from `delete_attachment` and
+    the first call below deletes Alice's file through Bob's own note."""
+    alices = create_note(client, ALICE_TOKEN, title="a")
+    bobs = create_note(client, BOB_TOKEN, title="b")
+    created = upload(client, alices["ref"]).json()
+
+    through_other_note = client.delete(
+        f"{NOTES}/{bobs['ref']}/attachments/{created['id']}", headers=auth(BOB_TOKEN)
+    )
+    stranger = client.delete(
+        f"{NOTES}/{alices['ref']}/attachments/{created['id']}", headers=auth(BOB_TOKEN)
+    )
+
+    assert through_other_note.status_code == 404
+    assert stranger.status_code == 403
+    assert _attachment_rows() == 1 and len(storage.objects) == 1

@@ -15,6 +15,7 @@ that identifies a private object ever sits in a URL a browser could cache, bookm
 a referrer header — the same argument CLAUDE.md makes for the bearer staying in `sessionStorage`.
 """
 
+import logging
 from collections.abc import Callable, Coroutine
 from pathlib import PurePosixPath
 from typing import Annotated, Any
@@ -32,7 +33,7 @@ from app.api.schemas import AttachmentRead
 from app.auth import error_body
 from app.config import Settings, get_settings
 from app.db import get_session
-from app.integrations.dependencies import ObjectStorageDep
+from app.integrations.dependencies import ObjectStorageDep, OptionalObjectStorageDep
 from app.integrations.storage import ObjectStorageUnavailable
 from app.models.attachment import Attachment
 
@@ -45,6 +46,7 @@ more — an "extension" this long is not one, and the object key is not the plac
 
 DEFAULT_CONTENT_TYPE = "application/octet-stream"
 FILENAME_MAX = 255
+_log = logging.getLogger("kaya.attachments")
 
 
 def _extension(filename: str | None) -> str:
@@ -325,3 +327,39 @@ def get_attachment(
             "Content-Security-Policy": "default-src 'none'; sandbox",
         },
     )
+
+
+@router.delete(
+    "/notes/{ref}/attachments/{attachment_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    summary="Delete one attachment",
+)
+def delete_attachment(
+    note: WritableNoteFromRef,
+    attachment_id: int,
+    session: DbSession,
+    storage: OptionalObjectStorageDep,
+) -> Response:
+    """Remove the row, then the object. Needs WRITE on the note (ADR 0017), and the same
+    `Attachment.note_id == note.id` clause as the fetch. A body that still links to the file is the
+    caller's to edit: the link then renders as a chip or image that cannot be loaded.
+
+    The object goes after the row commits, so a storage failure leaves an orphan, never an
+    attachment that cannot be deleted (the same order as a note purge)."""
+    attachment = session.execute(
+        select(Attachment).where(Attachment.id == attachment_id, Attachment.note_id == note.id)
+    ).scalar_one_or_none()
+    if attachment is None:
+        raise attachment_not_found()
+    object_name = attachment.r2_key
+    session.delete(attachment)
+    session.commit()
+    if storage is not None:
+        try:
+            storage.delete(object_name)
+        except ObjectStorageUnavailable:
+            _log.warning(
+                "attachment object left behind after delete", extra={"object_key": object_name}
+            )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
