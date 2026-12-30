@@ -34,6 +34,8 @@ import type { EditorCommands } from '../lib/toolbar'
     focusTitle = false,
     ontitlefocused,
     mode = 'edit',
+    readonly = false,
+    workspaceName = null,
   }: {
     note: Note | null
     error: string | null
@@ -122,6 +124,15 @@ import type { EditorCommands } from '../lib/toolbar'
      */
     focusTitle?: boolean
     ontitlefocused?: () => void
+    /**
+     * KAY-175: the caller holds only READ on this note (a viewer in its workspace, ADR 0017). The
+     * editor is not editable, the title and path are not fields, and Save and Delete are gone. Like
+     * `mode` this is a styling-and-input flag: the mount effect reads it untracked, because a role
+     * only changes with the note, and a note change remounts anyway.
+     */
+    readonly?: boolean
+    /** The open note's workspace, by name, for the badge; `null` falls back to the id. */
+    workspaceName?: string | null
   } = $props()
 
   let titleEl: HTMLInputElement | undefined = $state()
@@ -661,7 +672,7 @@ import type { EditorCommands } from '../lib/toolbar'
     opened: Note | null,
     currentLinks: Link[],
   ): EditorView {
-    const editable = opened !== null
+    const editable = opened !== null && !untrack(() => readonly)
     return loaded.createView({
       parent,
       doc: opened?.body ?? '',
@@ -670,7 +681,7 @@ import type { EditorCommands } from '../lib/toolbar'
       links: currentLinks,
       // R14 (KAN-1067): `null` in the zero state, which is what turns drop/paste-to-upload off
       // entirely inside `lib/codemirror.ts` — there is no note to attach a file to.
-      noteRef: opened?.ref ?? null,
+      noteRef: editable ? opened.ref : null,
       onAttachmentError: (message) => {
         attachmentError = message
       },
@@ -987,6 +998,7 @@ import type { EditorCommands } from '../lib/toolbar'
         onblur={() => void saveTitle()}
         onkeydown={titleKeydown}
         disabled={titleSaving}
+        {readonly}
         aria-label="Note title"
         data-testid="title-input"
       />
@@ -997,10 +1009,10 @@ import type { EditorCommands } from '../lib/toolbar'
                (KAY-175) can say a workspace's name. -->
           <span
             class="workspace-badge"
-            title="In workspace {note.workspace_id}"
+            title="In workspace {workspaceName ?? note.workspace_id}"
             data-testid="workspace-badge"
           >
-            Workspace {note.workspace_id}
+            {workspaceName ?? `Workspace ${note.workspace_id}`}
           </span>
         {/if}
         <!-- KAN-1043, BREADBOARD.md A3: an editable path field in place of the old static span.
@@ -1014,6 +1026,7 @@ import type { EditorCommands } from '../lib/toolbar'
           bind:value={pathDraft}
           onblur={() => void savePath()}
           disabled={pathSaving}
+          {readonly}
           aria-label="Note path"
           data-testid="path-input"
         />
@@ -1033,7 +1046,9 @@ import type { EditorCommands } from '../lib/toolbar'
 
     <!-- KAN-1826: Save and Delete belong to editing, so Read has neither. Unsaved text is still
          never silent there (KAN-1819's trap): a line says so and where the Save is. -->
-    {#if mode === 'read'}
+    {#if readonly}
+      <p class="unsaved" data-testid="readonly-notice">You can read this note but not change it.</p>
+    {:else if mode === 'read'}
       {#if dirty}
         <p class="unsaved" data-testid="read-unsaved">Unsaved changes. Switch to Edit to save.</p>
       {/if}

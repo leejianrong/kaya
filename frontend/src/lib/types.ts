@@ -114,6 +114,8 @@ export interface NoteCreate {
   title: string
   body?: string
   path?: string
+  /** Create it in this workspace (ADR 0017); omitted, the note is personal. */
+  workspace_id?: number
 }
 
 /**

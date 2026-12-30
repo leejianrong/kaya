@@ -43,9 +43,16 @@ describe('tokens.css', () => {
     expect(colourNames(dark![1]!).sort()).toEqual(colourNames(light![1]!).sort())
   })
 
-  it('records the seed and the generation command', () => {
-    expect(CSS).toContain('#0d9488')
-    expect(CSS).toContain('@material/material-color-utilities@0.3.0')
+  it('records where the values come from', () => {
+    expect(CSS).toContain('#8a5cf5')
+    expect(CSS).toContain('NOTE-62')
+  })
+
+  it.each([
+    ['sidebar-width', '300px'], ['header-height', '40px'], ['status-bar-height', '27px'],
+    ['explorer-row-height', '25px'], ['editor-line-width', '700px'], ['editor-margin', '32px'],
+  ])('layout token --%s is Obsidian\'s %s', (name, value) => {
+    expect(CSS).toMatch(new RegExp(`--${name}:\\s*${value}\\s*;`))
   })
 
   it.each([

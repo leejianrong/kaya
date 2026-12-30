@@ -146,6 +146,13 @@ describe('moveFolder', () => {
     expect(JSON.parse(init.body as string)).toEqual({ from: 'journal', to: 'diary' })
   })
 
+  it('names the workspace container when given one (ADR 0017)', async () => {
+    const fetchImpl = recorder({ moved: 1 })
+    await moveFolder('a', 'b', { fetchImpl }, 4)
+    const [, init] = vi.mocked(fetchImpl).mock.calls[0] as [string, RequestInit]
+    expect(JSON.parse(init.body as string)).toEqual({ from: 'a', to: 'b', workspace_id: 4 })
+  })
+
   it('surfaces a 422 invalid_folder_move with the server message', async () => {
     const fetchImpl = recorder(
       { error: { code: 'invalid_folder_move', message: 'cannot move a folder into itself' } },
