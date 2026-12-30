@@ -170,3 +170,38 @@ def test_move_note_to_a_workspace_and_to_personal_put_the_container_on_the_wire(
     with pytest.raises(UsageError):
         client_over(both).move_note("NOTE-1", workspace_id=4, personal=True)
     assert both.seen == []
+
+
+# --- KAY-175: the container filter on list reads ---------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "query"),
+    [
+        ({}, ""),
+        ({"workspace_id": 4}, "workspace_id=4"),
+        ({"personal": True}, "workspace_id=personal"),
+        ({"workspace_id": 4, "cursor": "c", "limit": 5}, "workspace_id=4&cursor=c&limit=5"),
+    ],
+)
+@pytest.mark.parametrize("method", ["list_notes", "list_trash"])
+def test_list_reads_send_the_filter_only_when_named(method: str, kwargs: dict, query: str) -> None:
+    handler = recorder(200, {"notes": [], "next_cursor": None})
+    getattr(client_over(handler), method)(**kwargs)
+
+    assert only(handler).url.query.decode() == query
+
+
+def test_a_search_keeps_q_first_and_adds_the_filter() -> None:
+    handler = recorder(200, {"notes": [], "next_cursor": None})
+    client_over(handler).list_notes("x", personal=True)
+
+    assert only(handler).url.query.decode() == "q=x&workspace_id=personal"
+
+
+@pytest.mark.parametrize("method", ["list_notes", "list_trash"])
+def test_naming_a_workspace_and_personal_is_a_usage_error(method: str) -> None:
+    handler = recorder(200, {"notes": []})
+    with pytest.raises(UsageError):
+        getattr(client_over(handler), method)(workspace_id=4, personal=True)
+    assert handler.seen == []

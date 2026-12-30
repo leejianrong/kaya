@@ -259,7 +259,13 @@ def _note_list(client: KayaClient, args: Namespace) -> Payload:
     KAY-140: ``--limit``/``--cursor`` are forwarded the same way and the page's ``next_cursor``
     comes back on the payload. One page per call, as `kaya_client` documents; the CLI loops nowhere.
     """
-    return client.list_notes(args.q, cursor=args.cursor, limit=args.limit)
+    return client.list_notes(
+        args.q,
+        workspace_id=args.workspace,
+        personal=args.personal,
+        cursor=args.cursor,
+        limit=args.limit,
+    )
 
 
 def _note_get(client: KayaClient, args: Namespace) -> Payload:
@@ -316,7 +322,9 @@ def _note_delete(client: KayaClient, args: Namespace) -> Payload:
 
 def _note_trash(client: KayaClient, args: Namespace) -> Payload:
     """`note trash`: the trashed notes, one page (KAY-139), paged like `note list`."""
-    return client.list_trash(cursor=args.cursor, limit=args.limit)
+    return client.list_trash(
+        workspace_id=args.workspace, personal=args.personal, cursor=args.cursor, limit=args.limit
+    )
 
 
 def _note_restore(client: KayaClient, args: Namespace) -> Payload:
