@@ -121,8 +121,16 @@ kaya note diff NOTE-12 2 5        # version 2 against version 5
 ```
 
 `note diff` is read-only and prints a unified diff plus the counts of lines added and removed. It has
-no endpoint of its own: the client reads the version list and diffs two bodies. Restoring a version
-is an ordinary `note edit` with that version's body, so it is attributed to whoever restored it.
+no endpoint of its own: the client reads the version list and diffs two bodies.
+
+```bash
+kaya note restore-version NOTE-12 2     # put version 2's body back
+```
+
+`note restore-version` is an ordinary body write of that version's text, so history stays
+append-only: the restore is a new version, attributed to whoever restored it, and can itself be
+undone. Title and path are not versioned and stay as they are. It takes `--if-updated-at` like
+`note edit`.
 
 ### Optimistic concurrency: `--if-updated-at`
 

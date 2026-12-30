@@ -385,3 +385,73 @@ def test_a_section_edit_refuses_fields_it_would_ignore(fake_api, arguments) -> N
     seen = sectioned(fake_api)
     call_error("edit_note", ref="NOTE-12", **arguments)
     assert seen == []
+
+
+# ------------------------------------------------------------ versions (KAY-221)
+
+VERSIONS = {
+    "versions": [
+        {
+            "id": 2,
+            "body": "one\ntwo",
+            "created_at": "2026-10-02T00:00:00+00:00",
+            "actor": {
+                "email": "a@example.com",
+                "channel": "token",
+                "token": {"id": 1, "prefix": "kaya_pat_ab12", "name": "ci-bot", "kind": None},
+            },
+        },
+        {"id": 1, "body": "one", "created_at": "2026-10-01T00:00:00+00:00", "actor": None},
+    ]
+}
+
+
+def test_list_versions_is_compact_by_default_and_shows_the_actor(answering) -> None:
+    answering(200, VERSIONS)
+    rows = call("list_versions", ref="NOTE-12").structured_content["versions"]
+    assert [r["version"] for r in rows] == [2, 1]
+    assert "ci-bot" in rows[0]["actor"] and rows[1]["actor"] == "before tracking"
+    assert all("body" not in r for r in rows)
+
+
+def test_list_versions_can_ask_for_bodies(answering) -> None:
+    answering(200, VERSIONS)
+    rows = call("list_versions", ref="NOTE-12", fields=["version", "body"]).structured_content
+    assert rows["versions"][1]["body"] == "one"
+
+
+def test_diff_version_defaults_to_previous_against_latest(answering) -> None:
+    answering(200, VERSIONS)
+    out = call("diff_version", ref="NOTE-12").structured_content
+    assert (out["from"], out["to"], out["added"], out["removed"]) == (1, 2, 1, 0)
+    assert "+two" in out["diff"]
+
+
+def test_diff_of_an_unknown_version_is_a_usage_error(answering) -> None:
+    answering(200, VERSIONS)
+    assert '"usage"' in call_error("diff_version", ref="NOTE-12", from_version=1, to_version=9)
+
+
+def test_restore_version_patches_that_body_with_the_callers_guard(fake_api) -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json=VERSIONS)
+        return httpx.Response(200, json={**GROCERIES, **json.loads(request.content)})
+
+    seen = fake_api(handle)
+    result = call("restore_version", ref="NOTE-12", version=1, if_updated_at="T0")
+    assert result.is_error is False
+    assert json.loads(seen[-1].content) == {"body": "one", "if_updated_at": "T0"}
+
+
+def test_restore_of_an_unknown_version_writes_nothing(fake_api) -> None:
+    seen = fake_api(lambda request: httpx.Response(200, json=VERSIONS))
+    assert "no version 5" in call_error("restore_version", ref="NOTE-12", version=5)
+    assert [r.method for r in seen] == ["GET"]
+
+
+def test_restore_version_is_not_destructive_and_the_reads_are_read_only() -> None:
+    by_name = {t.name: t for t in anyio.run(server.list_tools)}
+    assert by_name["restore_version"].annotations.destructive_hint is False
+    assert by_name["list_versions"].annotations.read_only_hint is True
+    assert by_name["diff_version"].annotations.read_only_hint is True

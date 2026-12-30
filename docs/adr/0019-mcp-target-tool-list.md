@@ -113,3 +113,10 @@ caller sends `if_updated_at` (ADR 0009 amended: the client fetches the precondit
 `get_note` gained `section`, and `note_outline` is the heading map. CLI: `note outline`,
 `note get --section`, `note edit --section`, `note append`. `insert_after` and `set_frontmatter`
 (ADR 0015) are not built.
+
+## Amendment (KAY-221): the version restore verb
+
+`restore_version` maps to the new CLI verb `note restore-version REF VERSION` (`note restore` already
+means "out of the trash"). It writes that version's body back with an ordinary guarded body `PATCH`,
+so the restore is a new version. `list_versions` returns the default row (no bodies) unless `fields`
+asks for them.

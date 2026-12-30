@@ -82,6 +82,9 @@ marked ¹ for why that is not a shortcut:
 | `move_note` | `move_note(ref, path)` | `kaya note move <ref> <path>` (path only; no `dry_run`, nothing is rewritten, ADR 0008) |
 | `delete_note` | `delete_note(ref)` | `kaya note delete <ref>` (trash only; `note purge` is never a tool) |
 | `restore_note` | `restore_note(ref)` | `kaya note restore <ref>` |
+| `list_versions` | `history(ref)` | `kaya note history <ref>` (KAY-221; no bodies unless `fields` asks) |
+| `diff_version` | `diff_versions(ref, from, to)` | `kaya note diff <ref> [from] [to]` (computed client-side) |
+| `restore_version` | `restore_version(ref, version)` | `kaya note restore-version <ref> <version>` (saved as a new version) |
 
 ² `edit_note(format=True)` is `kaya note format <ref>` (KAN-1816): the same `PATCH` with the server's
 formatter on, never implicit. `tests/test_cli_parity.py` pins that the argument exists and the verb

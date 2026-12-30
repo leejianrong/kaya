@@ -441,6 +441,41 @@ def test_the_advertised_schema_is_pinned_byte_for_byte(fake_api) -> None:
             "required": ["ref"],
             "type": "object",
         },
+        "list_versions": {
+            "properties": {
+                "ref": {"type": "string"},
+                "fields": {
+                    "default": None,
+                    "items": {"type": "string"},
+                    "type": ["array", "null"],
+                },
+            },
+            "required": ["ref"],
+            "type": "object",
+        },
+        "diff_version": {
+            "properties": {
+                "ref": {"type": "string"},
+                "from_version": {"default": None, "type": ["integer", "null"]},
+                "to_version": {"default": None, "type": ["integer", "null"]},
+                "fields": {
+                    "default": None,
+                    "items": {"type": "string"},
+                    "type": ["array", "null"],
+                },
+            },
+            "required": ["ref"],
+            "type": "object",
+        },
+        "restore_version": {
+            "properties": {
+                "ref": {"type": "string"},
+                "version": {"type": "integer"},
+                "if_updated_at": {"default": None, "type": ["string", "null"]},
+            },
+            "required": ["ref", "version"],
+            "type": "object",
+        },
         "move_note": {
             "properties": {"ref": {"type": "string"}, "path": {"type": "string"}},
             "required": ["ref", "path"],

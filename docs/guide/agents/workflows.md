@@ -105,6 +105,7 @@ asked for.
 | Write a note | `create_note` | `kaya note create` |
 | Read a heading map | `note_outline` | `kaya note outline` |
 | Read or change one section | `get_note`/`edit_note` with `section`, `append` | `kaya note get/edit --section`, `kaya note append` |
+| Audit or undo an edit | `list_versions`, `diff_version`, `restore_version` | `kaya note history/diff/restore-version` |
 | See a folder | `list_tree` | `kaya note tree` |
 | File, trash or restore | `move_note`, `delete_note`, `restore_note` | `kaya note move/delete/restore` |
 

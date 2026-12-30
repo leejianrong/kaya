@@ -479,6 +479,25 @@ def _add_note_verbs(note_commands, flags: argparse.ArgumentParser) -> None:
     diff.add_argument("from_version", nargs="?", type=int, default=None, metavar="FROM")
     diff.add_argument("to_version", nargs="?", type=int, default=None, metavar="TO")
 
+    restore_version = note_commands.add_parser(
+        verbs.RESTORE_VERSION,
+        parents=[flags],
+        help="put an earlier version's body back, saved as a new version",
+        description=(
+            "Restore the body of VERSION (the ordinals `note history` prints). History is "
+            "append-only: the restore is a new version, so it can itself be undone. Title and "
+            "path are not versioned and stay as they are (KAY-221)."
+        ),
+    )
+    restore_version.add_argument("ref", help=REF_HELP)
+    restore_version.add_argument("number", type=int, metavar="VERSION")
+    restore_version.add_argument(
+        PRECONDITION_FLAG,
+        default=None,
+        metavar="TIMESTAMP",
+        help="the updated_at you read; refused with a 409 if the note has changed (ADR 0009)",
+    )
+
     delete = note_commands.add_parser(
         verbs.DELETE,
         parents=[flags],
