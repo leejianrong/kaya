@@ -107,6 +107,11 @@ exists, the same fail-loudly instinct the app has for a missing `DATABASE_URL`.
 | `KAYA_R2_REGION` | `auto` | SigV4 needs a region even though R2 isn't regional; Cloudflare's own docs say to send `"auto"`. |
 | `KAYA_R2_UPLOAD_MAX_BYTES` | `26214400` (25 MiB) | Per-attachment cap, enforced while the upload streams in. |
 
+Allowed types: PNG, JPEG, GIF, WebP, AVIF, PDF, ZIP, JSON, plain text, Markdown and CSV. The bytes must
+match the declared type; anything else (SVG and HTML included) is refused with `415`. Only raster
+images are served inline, every other file downloads, and all are sent with `nosniff` and a sandbox
+CSP. Uploading needs write access to the note.
+
 ## Observability
 
 | Variable | Default | What it does |

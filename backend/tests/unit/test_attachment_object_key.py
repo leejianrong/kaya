@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 from fastapi import HTTPException, UploadFile
 
-from app.api.attachments import MAX_EXTENSION_LENGTH, _read_capped, object_key
+from app.api.attachments import MAX_EXTENSION_LENGTH, _measure_capped, object_key
 
 UUID_HEX = r"[0-9a-f]{32}"
 
@@ -81,24 +81,24 @@ def test_a_non_alphanumeric_extension_is_stripped_to_nothing() -> None:
     assert re.fullmatch(rf"1/{UUID_HEX}", key)
 
 
-# --- _read_capped -----------------------------------------------------------------------------
+# --- _measure_capped -----------------------------------------------------------------------------
 
 
-def test_a_body_under_the_cap_reads_through_whole() -> None:
-    assert _read_capped(_upload(b"hello"), max_bytes=10) == b"hello"
+def test_a_body_under_the_cap_reports_its_size() -> None:
+    assert _measure_capped(_upload(b"hello"), max_bytes=10) == 5
 
 
 def test_a_body_at_exactly_the_cap_is_accepted() -> None:
-    assert _read_capped(_upload(b"12345"), max_bytes=5) == b"12345"
+    assert _measure_capped(_upload(b"12345"), max_bytes=5) == 5
 
 
 def test_a_body_over_the_cap_is_refused_with_a_413() -> None:
     with pytest.raises(HTTPException) as raised:
-        _read_capped(_upload(b"123456"), max_bytes=5)
+        _measure_capped(_upload(b"123456"), max_bytes=5)
 
     assert raised.value.status_code == 413
     assert raised.value.detail["error"]["code"] == "attachment_too_large"
 
 
 def test_an_empty_body_is_accepted_as_zero_bytes() -> None:
-    assert _read_capped(_upload(b""), max_bytes=5) == b""
+    assert _measure_capped(_upload(b""), max_bytes=5) == 0
