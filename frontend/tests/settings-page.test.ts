@@ -4,12 +4,15 @@
  * same shape as `pandan-connect.test.ts`.
  */
 
-import { flushSync, mount, unmount } from 'svelte'
+import { createRawSnippet, flushSync, mount, unmount } from 'svelte'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import NavColumn from '../src/components/NavColumn.svelte'
 import Settings from '../src/components/Settings.svelte'
+import SettingsLayout from '../src/components/SettingsLayout.svelte'
 import * as auth from '../src/lib/auth'
+import type { Route } from '../src/lib/router'
+import type { WindowClass } from '../src/lib/windowClass'
 import { formatOnSave, resetPreferencesCache } from '../src/lib/preferences'
 import { FAKE_TOKEN } from './token'
 
@@ -146,12 +149,62 @@ describe('the nav column', () => {
   })
 })
 
-describe('Settings is where Tokens and the pandan link live (KAN-1818)', () => {
-  it('links to the Tokens and pandan-connection pages', async () => {
-    await open()
+describe('the Settings frame (KAY-207)', () => {
+  function frame(route: Route, windowClass: WindowClass): HTMLElement {
+    const child = createRawSnippet(() => ({ render: () => '<p data-testid="child">page</p>' }))
+    mounted.push(mount(SettingsLayout, { target: host, props: { route, windowClass, children: child } }))
+    flushSync()
+    return host.querySelector<HTMLElement>('[data-testid="settings-frame"]')!
+  }
 
-    const links = host.querySelector('[data-testid="settings-links"]')!
-    expect(links.querySelector('[data-testid="settings-tokens"]')?.getAttribute('href')).toBe('/tokens')
-    expect(links.querySelector('[data-testid="settings-pandan"]')?.getAttribute('href')).toBe('/pandan')
+  it('lists every category, linking the three pages that keep their own routes', () => {
+    frame({ name: 'settings' }, 'expanded')
+
+    const href = (id: string) =>
+      host.querySelector(`[data-testid="settings-category-${id}"]`)?.getAttribute('href')
+    expect(href('tokens')).toBe('/tokens')
+    expect(href('pandan')).toBe('/pandan')
+    expect(href('workspaces')).toBe('/workspaces')
+    expect(href('editor')).toBe('/settings/editor')
+  })
+
+  it('shows both columns at medium and expanded, with the first category active on /settings', () => {
+    const el = frame({ name: 'settings' }, 'medium')
+
+    expect(el.dataset.screen).toBe('both')
+    expect(host.querySelector('[data-testid="child"]')).not.toBeNull()
+    expect(
+      host.querySelector('[data-testid="settings-category-editor"]')?.getAttribute('aria-current'),
+    ).toBe('page')
+  })
+
+  it('is the list alone on compact /settings, and the detail with a back button on a category', () => {
+    expect(frame({ name: 'settings' }, 'compact').dataset.screen).toBe('list')
+    expect(host.querySelector('[data-testid="child"]')).toBeNull()
+    unmount(mounted.pop() as never)
+
+    const el = frame({ name: 'tokens' }, 'compact')
+    expect(el.dataset.screen).toBe('detail')
+    expect(host.querySelector('[data-testid="settings-categories"]')).toBeNull()
+    expect(host.querySelector('[data-testid="settings-back"]')?.getAttribute('href')).toBe('/settings')
+  })
+})
+
+describe('the panes', () => {
+  it('keeps Full-width reading under Appearance and Trash under Files & links', () => {
+    mounted.push(mount(Settings, { target: host, props: { section: 'appearance' } }))
+    flushSync()
+    expect(host.querySelector('[data-testid="full-width-reading"]')).not.toBeNull()
+    unmount(mounted.pop() as never)
+
+    mounted.push(mount(Settings, { target: host, props: { section: 'files' } }))
+    flushSync()
+    expect(host.querySelector('[data-testid="settings-trash"]')?.getAttribute('href')).toBe('/trash')
+  })
+
+  it('lists the app shortcuts on Hotkeys', () => {
+    mounted.push(mount(Settings, { target: host, props: { section: 'hotkeys' } }))
+    flushSync()
+    expect(host.querySelector('[data-testid="hotkeys"]')!.textContent).toContain('Show or hide the note list')
   })
 })

@@ -16,6 +16,7 @@
   import RightRail from './components/RightRail.svelte'
   import Sidebar from './components/Sidebar.svelte'
   import Settings from './components/Settings.svelte'
+  import SettingsLayout from './components/SettingsLayout.svelte'
   import TrashView from './components/TrashView.svelte'
   import Tokens from './components/Tokens.svelte'
   import WorkspaceSwitcher from './components/WorkspaceSwitcher.svelte'
@@ -1180,7 +1181,11 @@ import { watchViewport } from './lib/viewport'
 
   {#if route.name === 'tokens'}
     <main>
-      <Tokens onaccept={accept} />
+      {#if authed}
+        <SettingsLayout {route} {windowClass}><Tokens onaccept={accept} /></SettingsLayout>
+      {:else}
+        <Tokens onaccept={accept} />
+      {/if}
     </main>
   {:else if route.name === 'device'}
     <main>
@@ -1263,17 +1268,21 @@ import { watchViewport } from './lib/viewport'
           <TrashView {container} onrestored={trashRestored} onexpired={discard} />
         {:else if route.name === 'workspaces'}
           <!-- KAY-175: members and roles. Reports changes so the switcher and list follow. -->
-          <Workspaces {workspaces} onchange={workspacesChanged} onexpired={discard} />
+          <SettingsLayout {route} {windowClass}>
+            <Workspaces {workspaces} onchange={workspacesChanged} onexpired={discard} />
+          </SettingsLayout>
         {:else if route.name === 'settings'}
           <!-- KAN-1815: reads and writes one resource (`/api/v1/preferences`), no note-lifecycle
                callbacks, for the same reason `PandanConnect` below has none. -->
-          <Settings />
+          <SettingsLayout {route} {windowClass}>
+            <Settings section={route.section} />
+          </SettingsLayout>
         {:else if route.name === 'pandan'}
           <!-- ADR 0012's amendment (KAN-1741): connecting a pandan account has no note-lifecycle
                callbacks of its own either, for the same reason `GraphView` above has none — it
                reads and writes exactly one resource (`/api/v1/pandan-link`) that no other region
                touches. -->
-          <PandanConnect />
+          <SettingsLayout {route} {windowClass}><PandanConnect /></SettingsLayout>
         {:else}
           <!--
             The editor and its preview, side by side. `EditorPane` is **outside** the `{#if}` below on

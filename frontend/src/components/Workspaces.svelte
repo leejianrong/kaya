@@ -378,8 +378,8 @@
     margin-block: var(--space-2);
   }
   .workspaces {
-    max-width: 38rem;
-    padding: 3rem 1.5rem;
+    max-width: var(--pane-max, 38rem);
+    padding: var(--pane-pad, 3rem 1.5rem);
   }
 
   h1 {
@@ -546,7 +546,7 @@
 
   @media (max-width: 599.98px) {
     .workspaces {
-      padding: 1.5rem 1rem;
+      padding: var(--pane-pad, 1.5rem 1rem);
     }
 
     input[type='text'],
