@@ -47,7 +47,8 @@ from enum import IntEnum
 from typing import Any
 
 from fastapi import HTTPException, status
-from sqlalchemy import ColumnElement, Select, and_, false, func, or_, select, true
+from sqlalchemy import ColumnElement, Select, and_, cast, false, func, literal, or_, select, true
+from sqlalchemy.dialects.postgresql import REAL
 from sqlalchemy.orm import load_only
 
 from app.auth.errors import error_body
@@ -55,6 +56,7 @@ from app.auth.principal import Principal
 from app.models import Note, WorkspaceMember
 from app.models.note_link import TARGET_KIND_NOTE, NoteLink
 from app.models.workspace import ROLE_EDITOR, ROLE_OWNER, ROLE_VIEWER
+from app.search_query import Filter, parse_search
 
 
 def note_addressed_as_ref(ref: str) -> Select[tuple[Note]]:
@@ -334,8 +336,42 @@ def _rank(tsquery: ColumnElement[Any]) -> ColumnElement[float]:
 
 def search_rank(term: str) -> ColumnElement[float]:
     """``ts_rank`` of a note against ``term``: the expression ``notes_matching`` orders by (through
-    the same ``_rank``), which a page cursor (KAY-140, ``app/api/paging.py``) compares against."""
-    return _rank(func.websearch_to_tsquery(SEARCH_CONFIG, term))
+    the same ``_rank``), which a page cursor (KAY-140, ``app/api/paging.py``) compares against.
+
+    A query that is only operators (``path:x``) has no text to rank by, so every hit ranks ``0`` and
+    ``id DESC`` alone orders them (KAY-205)."""
+    text = parse_search(term).text
+    if not text:
+        return cast(literal(0.0), REAL)
+    return _rank(func.websearch_to_tsquery(SEARCH_CONFIG, text))
+
+
+HIT_START, HIT_STOP, HIT_GAP = "\x02", "\x03", "\x01"
+"""The marks ``search_headline`` puts round a match and between fragments: control characters, so
+no note's own text can be mistaken for them (``app/api/search_context.py`` splits on them)."""
+
+
+def search_headline(term: str) -> ColumnElement[str] | None:
+    """The ``ts_headline`` of ``note.body`` for ``term``'s text, or ``None`` when the query is only
+    operators. Stemmed like the match itself (``runbooks`` highlights ``runbook``). Added to the
+    page's statement as a column, so it is computed for the rows kept, not for the corpus."""
+    text = parse_search(term).text
+    if not text:
+        return None
+    options = (
+        f"StartSel={HIT_START}, StopSel={HIT_STOP}, FragmentDelimiter={HIT_GAP}, "
+        "MaxFragments=3, MinWords=5, MaxWords=24, ShortWord=2"
+    )
+    return func.ts_headline(
+        SEARCH_CONFIG, Note.body, func.websearch_to_tsquery(SEARCH_CONFIG, text), options
+    )
+
+
+def _contains(column: ColumnElement[str], filt: Filter) -> ColumnElement[bool]:
+    """``column`` contains ``filt.value``, case-insensitively; ``%``, ``_`` and ``\\`` are data."""
+    escaped = filt.value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    clause = column.ilike(f"%{escaped}%", escape="\\")
+    return ~clause if filt.negated else clause
 
 
 def notes_matching(principal: Principal, term: str) -> Select[tuple[Note]]:
@@ -386,13 +422,22 @@ def notes_matching(principal: Principal, term: str) -> Select[tuple[Note]]:
     list is ``updated_at DESC, id DESC`` and pandan's is ``updated_at, id`` ascending, so copying
     its *direction* rather than its *consistency* would leave this repository with two houses.
     Newest first, at every level, in both orders.
+
+    **Operators (KAY-205)** are read by ``app/search_query.py`` and become further ``WHERE`` clauses
+    on this same scoped statement (``path:``/``title:``, ``ILIKE`` with the wildcards escaped); the
+    text left over is the ``websearch_to_tsquery`` above. The order is unchanged.
     """
-    tsquery = func.websearch_to_tsquery(SEARCH_CONFIG, term)
-    return (
-        notes_visible_to(principal)
-        .where(Note.search_vector.bool_op("@@")(tsquery))
-        .order_by(_rank(tsquery).desc(), Note.id.desc())
-    )
+    parsed = parse_search(term)
+    statement = notes_visible_to(principal)
+    rank = cast(literal(0.0), REAL)
+    if parsed.text:
+        tsquery = func.websearch_to_tsquery(SEARCH_CONFIG, parsed.text)
+        statement = statement.where(Note.search_vector.bool_op("@@")(tsquery))
+        rank = _rank(tsquery)
+    for filt in parsed.filters:
+        column = Note.path if filt.field == "path" else Note.title
+        statement = statement.where(_contains(column, filt))
+    return statement.order_by(rank.desc(), Note.id.desc())
 
 
 def notes_titled(source: Note, titles: Iterable[str]) -> Select[tuple[str, int]]:
