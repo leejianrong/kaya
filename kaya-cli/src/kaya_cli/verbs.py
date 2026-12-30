@@ -136,6 +136,7 @@ DIFF = "diff"
 DELETE = "delete"
 TRASH = "trash"
 RESTORE = "restore"
+RESTORE_VERSION = "restore-version"
 PURGE = "purge"
 TREE = "tree"
 OUTLINE = "outline"
@@ -344,6 +345,11 @@ def _note_diff(client: KayaClient, args: Namespace) -> Payload:
     """`note diff <ref> [from] [to]` (KAY-138): one client call; the ordinals and the diff itself
     are `KayaClient.diff_versions`' (ADR 0004)."""
     return client.diff_versions(args.ref, args.from_version, args.to_version)
+
+
+def _note_restore_version(client: KayaClient, args: Namespace) -> Payload:
+    """`note restore-version <ref> <version>` (KAY-221): one client call; saved as a new version."""
+    return client.restore_version(args.ref, args.number, if_updated_at=args.if_updated_at)
 
 
 def _note_delete(client: KayaClient, args: Namespace) -> Payload:
@@ -563,6 +569,7 @@ VERBS: Mapping[tuple[str | None, str | None], Verb] = {
     (NOTE, DELETE): _note_delete,
     (NOTE, TRASH): _note_trash,
     (NOTE, RESTORE): _note_restore,
+    (NOTE, RESTORE_VERSION): _note_restore_version,
     (NOTE, PURGE): _note_purge,
     (NOTE, TREE): _note_tree,
     (NOTE, OUTLINE): _note_outline,

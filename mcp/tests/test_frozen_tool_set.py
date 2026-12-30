@@ -67,6 +67,9 @@ FROZEN_TOOLS: tuple[str, ...] = (
     "delete_note",
     "restore_note",
     "note_outline",
+    "list_versions",
+    "diff_version",
+    "restore_version",
 )
 """ADR 0006 §2's tool set, written out here as a literal.
 
@@ -76,7 +79,7 @@ TOOL_NAMES` survives any edit. The two copies are the whole mechanism: changing 
 changing both, having read the message below.
 """
 
-FROZEN_TOOL_COUNT = 12
+FROZEN_TOOL_COUNT = 15
 """How many, as its own literal.
 
 Not `len(FROZEN_TOOLS)`, for the same reason `FROZEN_TOOLS` is not `TOOL_NAMES`. A rename and an

@@ -90,3 +90,29 @@ def test_unified_diff_counts_ignore_the_file_headers() -> None:
     text, added, removed = unified_diff("x\n", "y\n", old_label="a", new_label="b")
     assert (added, removed) == (1, 1)
     assert text.startswith("--- a")
+
+
+def test_restore_version_writes_that_body_back_as_a_guarded_patch() -> None:
+    import json
+
+    seen: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.method == "GET":
+            return httpx.Response(200, json=VERSIONS)
+        saved = {"ref": "NOTE-4", "title": "T", **json.loads(request.content)}
+        return httpx.Response(200, json=saved)
+
+    transport = httpx.MockTransport(handle)
+    client = KayaClient("https://kaya.example", "t", client=httpx.Client(transport=transport))
+    client.restore_version("NOTE-4", 2, if_updated_at="T0")
+    patch = [r for r in seen if r.method == "PATCH"][0]
+    assert json.loads(patch.content) == {"body": "a\nb\nc", "if_updated_at": "T0"}
+
+
+def test_restore_of_an_unknown_version_writes_nothing() -> None:
+    client, seen = client_over(VERSIONS)
+    with pytest.raises(UsageError, match="no version 9"):
+        client.restore_version("NOTE-4", 9)
+    assert [r.method for r in seen] == ["GET"]

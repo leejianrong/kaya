@@ -128,6 +128,9 @@ CLI_EQUIVALENT: Mapping[str, tuple[str, ...]] = {
     "delete_note": ("note", "delete"),
     "restore_note": ("note", "restore"),
     "note_outline": ("note", "outline"),
+    "list_versions": ("note", "history"),
+    "diff_version": ("note", "diff"),
+    "restore_version": ("note", "restore-version"),
 }
 """Each frozen tool, and the argv that reaches the same capability from a shell.
 

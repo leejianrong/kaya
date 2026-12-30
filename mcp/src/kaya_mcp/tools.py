@@ -206,3 +206,21 @@ def restore_note(ref: str) -> Payload:
     """`restore_note` (ADR 0019, KAY-219): a trashed note back, ref and history intact."""
     with _client() as client:
         return client.restore_note(ref)
+
+
+def list_versions(ref: str) -> Payload:
+    """`list_versions` (ADR 0019, KAY-221): `KayaClient.history`, newest first, with the actor."""
+    with _client() as client:
+        return client.history(ref)
+
+
+def diff_version(ref: str, from_version: int | None, to_version: int | None) -> Payload:
+    """`diff_version` (ADR 0019, KAY-221): a unified diff, computed in the client (no endpoint)."""
+    with _client() as client:
+        return client.diff_versions(ref, from_version, to_version)
+
+
+def restore_version(ref: str, version: int, if_updated_at: str | None) -> Payload:
+    """`restore_version` (ADR 0019, KAY-221): an earlier body back, saved as a new version."""
+    with _client() as client:
+        return client.restore_version(ref, version, if_updated_at=if_updated_at)

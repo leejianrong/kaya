@@ -946,6 +946,24 @@ class KayaClient:
             prose_fields=DIFF_PROSE_FIELDS,
         )
 
+    def restore_version(
+        self, ref: str, version: int, *, if_updated_at: str | None = None
+    ) -> Payload:
+        """Put an earlier body back (KAY-221): ``update_note(body=<that version's body>)``, so the
+        server records the restore as a *new* version and history stays append-only. ``version`` is
+        ``note history``'s oldest-first ordinal. The title and path are not versioned and are left
+        alone. ``if_updated_at`` is ADR 0009's opt-in guard, as on any body write."""
+        by_number = {r["version"]: r for r in number_versions(self._versions(ref))}
+        if version not in by_number:
+            raise UsageError(
+                f"{ref} has no version {version} (it has {len(by_number)}); "
+                "run `kaya note history`",
+                arg="version",
+            )
+        return self.update_note(
+            ref, body=by_number[version]["body"], if_updated_at=if_updated_at
+        )
+
     def _versions(self, ref: str) -> list[Any]:
         body = self._request("GET", f"{self._note_path(ref)}{VERSIONS_SEGMENT}")
         return list(body.get(VERSION_ENVELOPE, []))

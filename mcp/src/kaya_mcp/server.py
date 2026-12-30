@@ -354,3 +354,46 @@ def note_outline(ref: str, fields: list[str] | None = None) -> dict[str, Any]:
         return render(payload, fields=fields, text_limit=_text_limit(), fmt="data")
     except KayaError as failure:
         _fail(failure)
+
+
+@server.tool(annotations=ToolAnnotations(readOnlyHint=True))
+def list_versions(ref: str, fields: list[str] | None = None) -> dict[str, Any]:
+    """A note's saved versions, newest first: `version` (oldest-first ordinal), `created_at` and
+    `actor` (who or which token wrote it). Bodies are left out unless you ask for
+    `fields=["version","body"]`; use `diff_version` to see what changed."""
+    try:
+        payload = tools.list_versions(ref)
+        # The payload's own default row (what `note history` prints), not every column it carries:
+        # a history of long bodies is the expensive read, so bodies are opt-in via `fields`.
+        shown = list(payload.columns) if fields is None else fields
+        return render(payload, fields=shown, text_limit=_text_limit(), fmt="data")
+    except KayaError as failure:
+        _fail(failure)
+
+
+@server.tool(annotations=ToolAnnotations(readOnlyHint=True))
+def diff_version(
+    ref: str,
+    from_version: int | None = None,
+    to_version: int | None = None,
+    fields: list[str] | None = None,
+) -> dict[str, Any]:
+    """A unified diff between two versions (ordinals from `list_versions`). With neither, the
+    previous version against the latest; with only `from_version`, that one against the latest."""
+    try:
+        payload = tools.diff_version(ref, from_version, to_version)
+        return render(payload, fields=fields, text_limit=_text_limit(), fmt="data")
+    except KayaError as failure:
+        _fail(failure)
+
+
+@server.tool(annotations=ToolAnnotations(destructiveHint=False))
+def restore_version(ref: str, version: int, if_updated_at: str | None = None) -> dict[str, Any]:
+    """Put version `version`'s body back. History is append-only: the restore is saved as a new
+    version, so it can itself be undone. Title and path are not versioned and stay. Pass
+    `if_updated_at` (as on `edit_note`) to refuse the write if the note changed since you read."""
+    try:
+        payload = tools.restore_version(ref, version, if_updated_at)
+        return render(payload, text_limit=_text_limit(), fmt="data")
+    except KayaError as failure:
+        _fail(failure)

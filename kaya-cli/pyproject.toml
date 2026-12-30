@@ -169,7 +169,8 @@ name = "kaya-notes"
 # 0.37.0 — KAY-205: search operator help in `note list --help`.
 # 0.38.0 — KAY-220: `note outline`, `note append`, `note get --section`, `note edit --section`.
 # Needs `kaya-client` 0.30.0.
-version = "0.38.0"
+# 0.39.0 — KAY-221: `note restore-version REF VERSION`. Needs `kaya-client` 0.31.0.
+version = "0.39.0"
 description = "kaya — the notes CLI"
 readme = "README.md"
 license = "Apache-2.0"
