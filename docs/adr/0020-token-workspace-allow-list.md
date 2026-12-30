@@ -1,8 +1,8 @@
 # ADR 0020 — An optional workspace allow-list on a token
 
-- **Status:** Proposed
+- **Status:** Accepted (Jian, 2026-12-30)
 - **Date:** 2026-12-30
-- **Deciders:** Jian (open points below)
+- **Deciders:** Jian
 - **Context source:** KAY-176 on board 18 (EPIC-326's last slice). Mirrors pandan
   [ADR 0024](https://github.com/leejianrong/pandan/blob/main/docs/adr/0024-oauth-device-flow-and-scoped-tokens.md)
   (board and workspace scoped PATs on the consent screen). Builds on
@@ -72,13 +72,13 @@ which now see no membership; `PATCH workspace_id` cannot widen a token.
 - The list is one clause in `authorization.py`, covered by negative tests: a narrowed token cannot read,
   search, graph, move into, list members of or write to another workspace, and cannot widen via `PATCH`.
 
-## Open points for the maintainer
+## Decisions on the open points (Jian, 2026-12-30)
 
-1. **Outside the list is `403`, not `404`.** The card asked for "a `404` like a non-member", but ADR 0017
-   gives a non-member's note a `403` (Q40). This ADR keeps the two identical rather than inventing a
-   second answer. Making both `404` would be a change to ADR 0017, not to this one.
-2. **A narrowed token cannot create a workspace.** Refused rather than allowed-and-unreachable.
-3. **No picker on the Tokens create form yet**, only on the consent screens and the API.
+1. **Outside the list is `403`, not `404`.** Kept, so an out-of-list note answers like a non-member's
+   (ADR 0017, Q40). Making both `404` would be a change to ADR 0017, not to this one.
+2. **A narrowed token cannot create a workspace.** Kept: refused rather than allowed-and-unreachable.
+3. **The Tokens create form gets a picker** later, as KAY-235. Until then only the consent screens and
+   the API mint a narrowed token.
 
 ## Alternatives considered
 
