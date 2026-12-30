@@ -376,4 +376,17 @@
   .refused {
     margin-top: 1rem;
   }
+
+  /* KAY-209/KAY-188: touch targets on a phone, 44px. */
+  @media (max-width: 599.98px) {
+    form input,
+    form select,
+    button {
+      min-height: 2.75rem;
+    }
+
+    .link {
+      min-height: 2.75rem;
+    }
+  }
 </style>

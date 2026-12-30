@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte'
+  import { tick, untrack } from 'svelte'
 
   import DeviceApproval from './components/DeviceApproval.svelte'
   import EditorPane from './components/EditorPane.svelte'
@@ -95,6 +95,8 @@ import { watchViewport } from './lib/viewport'
   import PaneHeader from './components/PaneHeader.svelte'
   import SearchPanel from './components/SearchPanel.svelte'
   import SidebarChrome from './components/SidebarChrome.svelte'
+  import DrawerFooter from './components/DrawerFooter.svelte'
+  import { drawerOpenOnRoute, swipeClosesDrawer } from './lib/drawer'
   import StatusBar from './components/StatusBar.svelte'
 
   /**
@@ -117,8 +119,8 @@ import { watchViewport } from './lib/viewport'
    *
    * KAN-1818 made the shell responsive. Which regions render is `lib/shell.ts`'s pure
    * `shellRegions(windowClass, route, authed)`; the grid that places them is this file's CSS, keyed
-   * to the same breakpoints (`lib/windowClass.ts`). Compact (<600px) shows the note list and the
-   * note as separate screens under a bottom navigation bar; the header lost its Tokens and pandan
+   * to the same breakpoints (`lib/windowClass.ts`). Compact (<600px) shows the note with the list
+   * as a drawer over it (KAY-209, `lib/drawer.ts`), no bottom bar; the header lost its Tokens and pandan
    * links, which live under Settings now.
    *
    * KAN-568 added the **fourth** region, and it is a deliberate exception to the sentence above
@@ -702,6 +704,51 @@ import { watchViewport } from './lib/viewport'
    */
   const supporting = $derived(regions.supporting)
   let sheetOpen = $state(false)
+
+  /**
+   * KAY-209: the phone's left drawer (`lib/drawer.ts`). The list stays mounted (so a search, the
+   * expanded folders and the scroll position survive closing it); closed, it is off-screen and
+   * `inert`. Open while the drawer is up, the note, the phone bar and everything else behind the
+   * scrim are `inert` too, which is the focus trap.
+   */
+  let drawerOpen = $derived(drawerOpenOnRoute(route))
+  let drawerToggle: HTMLElement | null = $state(null)
+  let drawerEl: HTMLElement | null = $state(null)
+  let swipe: { x: number; y: number } | null = null
+
+  function openDrawer(): void {
+    drawerOpen = true
+    // After the flush: the drawer is `inert` until the DOM has caught up with the state.
+    void tick().then(() => drawerEl?.focus())
+  }
+
+  function closeDrawer(): void {
+    if (!drawerOpen) {
+      return
+    }
+    drawerOpen = false
+    if (drawerEl?.contains(document.activeElement) || document.activeElement === document.body) {
+      void tick().then(() => drawerToggle?.focus())
+    }
+  }
+
+  /** A tap on a link inside the drawer is a navigation: the drawer is done even if the route is the same. */
+  function drawerClicked(event: MouseEvent): void {
+    if ((event.target as Element | null)?.closest?.('a[href]')) {
+      closeDrawer()
+    }
+  }
+
+  function swipeStart(event: PointerEvent): void {
+    swipe = event.pointerType === 'touch' ? { x: event.clientX, y: event.clientY } : null
+  }
+
+  function swipeEnd(event: PointerEvent): void {
+    if (swipe !== null && swipeClosesDrawer(event.clientX - swipe.x, event.clientY - swipe.y)) {
+      closeDrawer()
+    }
+    swipe = null
+  }
   let paneOpen = $derived(
     resolvePaneOpen(supporting, readStoredPaneOpen(untrack(() => windowClass))),
   )
@@ -754,7 +801,7 @@ import { watchViewport } from './lib/viewport'
 
   const resizable = $derived(authed && panelsResizable(windowClass))
   const listShown = $derived(regions.list && resizable)
-  const leftOpen = $derived(!listShown || panelPrefs.leftOpen)
+  const leftOpen = $derived(compact ? drawerOpen : !listShown || panelPrefs.leftOpen)
   const besideRail = $derived(railed && supportingResizable(supporting))
   const rightPref = $derived(clampWidth(panelPrefs.right ?? RIGHT_WIDTH.default, RIGHT_WIDTH))
   const leftWidth = $derived(
@@ -802,6 +849,11 @@ import { watchViewport } from './lib/viewport'
 
   /** Ctrl/Cmd+Shift+F, or the switcher's button: show the Search panel and put the caret in it. */
   function openSearch(): void {
+    if (compact) {
+      leftPanel = 'search'
+      openDrawer()
+      return
+    }
     if (!desktop) {
       document.querySelector<HTMLInputElement>('[data-testid="search-input"]')?.focus()
       return
@@ -816,6 +868,10 @@ import { watchViewport } from './lib/viewport'
   }
 
   function onShortcut(event: KeyboardEvent): void {
+    if (compact && drawerOpen && event.key === 'Escape' && !event.defaultPrevented) {
+      closeDrawer()
+      return
+    }
     if (listShown && isSearchShortcut(event) && !event.defaultPrevented) {
       event.preventDefault()
       openSearch()
@@ -1133,7 +1189,6 @@ import { watchViewport } from './lib/viewport'
 <div
   class="shell"
   class:unauthenticated={!authed}
-  class:tokens-or-device={authed && (route.name === 'tokens' || route.name === 'device')}
   class:railed
   class:compact
   class:desktop
@@ -1144,7 +1199,49 @@ import { watchViewport } from './lib/viewport'
   class:toolbar-open={toolbarOn}
   data-window-class={windowClass}
 >
-  {#if !desktop}
+  {#if compact && authed && regions.list}
+    <!-- KAY-209: the phone bar. Round buttons float over the page (the reference's note view has no
+         bar): the sidebar toggle at the left, and on a note the Read | Edit switch and the Links
+         button. The drawer, the sheet and the keyboard toolbar are the only other chrome. -->
+    <header class="phonebar" inert={drawerOpen} data-testid="phone-bar">
+      <button
+        type="button"
+        class="round"
+        bind:this={drawerToggle}
+        aria-expanded={drawerOpen}
+        aria-controls="list-panel"
+        onclick={openDrawer}
+        aria-label="Open sidebar"
+        title="Open sidebar"
+        data-testid="open-drawer"
+      >
+        <NavIcon name="left-open" size={22} />
+      </button>
+      {#if route.name === 'note'}
+        <div class="phone-mode">
+          <ModeSwitch mode={shownMode} {windowClass} onchange={chooseMode} />
+        </div>
+      {/if}
+      {#if supporting.kind !== 'none'}
+        <button
+          type="button"
+          class="round details-toggle"
+          class:on={sheetOpen}
+          aria-expanded={sheetOpen}
+          aria-haspopup="dialog"
+          onclick={toggleSupporting}
+          aria-label="Links and history"
+          title="Links and history"
+          data-testid="toggle-details"
+        >
+          <NavIcon name={sheetOpen ? 'panel-open' : 'panel'} size={22} />
+          {#if backlinkCount !== null && backlinkCount > 0}
+            <span class="badge" data-testid="toggle-details-count">{backlinkCount > 99 ? '99+' : backlinkCount}</span>
+          {/if}
+        </button>
+      {/if}
+    </header>
+  {:else if !desktop}
   <header class="topbar">
     {#if listShown}
       <!-- KAY-165: collapses the note list to zero width. Ctrl/Cmd+B does the same. -->
@@ -1162,24 +1259,10 @@ import { watchViewport } from './lib/viewport'
         <NavIcon name={leftOpen ? 'left-close' : 'left-open'} />
       </button>
     {/if}
-    {#if compact && authed && route.name === 'note'}
-      <!-- KAN-1818: real navigation (a link to `/`), so the browser's and the OS's back button and
-           this arrow agree. -->
-      <a
-        class="back"
-        href="/"
-        aria-label="Back to notes"
-        onclick={(event) => interceptClick(event, '/')}
-        data-testid="back-to-list"
-      >
-        <span aria-hidden="true">&larr;</span> Notes
-      </a>
-    {:else}
-      <a class="brand" href="/" onclick={(event) => interceptClick(event, '/')}>
-        <Logo size={26} />
-        <span>kaya</span>
-      </a>
-    {/if}
+    <a class="brand" href="/" onclick={(event) => interceptClick(event, '/')}>
+      <Logo size={26} />
+      <span>kaya</span>
+    </a>
     <span class="tagline">markdown for humans and agents</span>
     {#if supporting.kind !== 'none'}
       <!-- KAN-1827: one button, two surfaces. A sheet is a dialog the button opens; a pane is a
@@ -1208,13 +1291,9 @@ import { watchViewport } from './lib/viewport'
     <NavColumn {route} />
   {/if}
 
-  {#if route.name === 'tokens'}
+  {#if route.name === 'tokens' && !authed}
     <main>
-      {#if authed}
-        <SettingsLayout {route} {windowClass}><Tokens onaccept={accept} /></SettingsLayout>
-      {:else}
-        <Tokens onaccept={accept} />
-      {/if}
+      <Tokens onaccept={accept} />
     </main>
   {:else if route.name === 'device'}
     <main>
@@ -1224,7 +1303,22 @@ import { watchViewport } from './lib/viewport'
     {#if regions.list}
       <!-- KAY-165: the wrapper is what collapses (and goes `inert`, so a zero-width list is not
            tabbable); the sidebar inside keeps its own layout. -->
-      <div class="list-panel" id="list-panel" inert={!leftOpen}>
+      <div
+        class="list-panel"
+        class:open={compact && drawerOpen}
+        id="list-panel"
+        inert={!leftOpen}
+        bind:this={drawerEl}
+        tabindex={compact ? -1 : undefined}
+        role={compact && drawerOpen ? 'dialog' : undefined}
+        aria-modal={compact && drawerOpen ? 'true' : undefined}
+        aria-label={compact && drawerOpen ? 'Sidebar' : undefined}
+        onclick={compact ? drawerClicked : undefined}
+        onpointerdown={compact ? swipeStart : undefined}
+        onpointerup={compact ? swipeEnd : undefined}
+        onpointercancel={compact ? () => (swipe = null) : undefined}
+        data-testid="list-panel"
+      >
         {#if desktop}
           <SidebarChrome
             part="top"
@@ -1236,7 +1330,7 @@ import { watchViewport } from './lib/viewport'
           />
         {/if}
         <WorkspaceSwitcher {workspaces} {container} onswitch={switchContainer} />
-        {#if desktop && leftPanel === 'search'}
+        {#if (desktop || compact) && leftPanel === 'search'}
           <SearchPanel bind:this={searchPanel} {route} {container} onunauthenticated={discard} />
         {:else}
         <Sidebar
@@ -1259,8 +1353,13 @@ import { watchViewport } from './lib/viewport'
         {/if}
         {#if desktop}
           <SidebarChrome part="footer" {route} />
+        {:else if compact}
+          <DrawerFooter {route} panel={leftPanel} onpanel={(next) => (leftPanel = next)} />
         {/if}
       </div>
+      {#if compact && drawerOpen}
+        <div class="drawer-scrim" role="presentation" onclick={closeDrawer} data-testid="drawer-scrim"></div>
+      {/if}
       {#if listShown && leftOpen}
         <Resizer
           side="left"
@@ -1276,7 +1375,7 @@ import { watchViewport } from './lib/viewport'
       {/if}
     {/if}
     {#if regions.main}
-      <main>
+      <main inert={compact && drawerOpen}>
         {#if desktop}
           <PaneHeader
             {route}
@@ -1317,6 +1416,9 @@ import { watchViewport } from './lib/viewport'
           <SettingsLayout {route} {windowClass}>
             <Settings section={route.section} />
           </SettingsLayout>
+        {:else if route.name === 'tokens'}
+          <!-- KAY-188: inside the same frame as every other Settings page, at every width. -->
+          <SettingsLayout {route} {windowClass}><Tokens onaccept={accept} /></SettingsLayout>
         {:else if route.name === 'pandan'}
           <!-- ADR 0012's amendment (KAN-1741): connecting a pandan account has no note-lifecycle
                callbacks of its own either, for the same reason `GraphView` above has none — it
@@ -1333,10 +1435,10 @@ import { watchViewport } from './lib/viewport'
             `note.body`.
           -->
           <div class="note-screen" style:--kb-inset="{keyboardInset}px">
-            {#if route.name === 'note' && !desktop}
-              <!-- KAN-1819: above the note, not in the header — it is about this note, and on a
-                   phone the header has no room. A sibling of `.split`, so it can never be the
-                   thing that remounts the editor. -->
+            {#if route.name === 'note' && !desktop && !compact}
+              <!-- KAN-1819: above the note, not in the header — it is about this note. A sibling of
+                   `.split`, so it can never be the thing that remounts the editor. On a phone the
+                   switch lives in the phone bar (KAY-209). -->
               <div class="mode-bar">
                 <ModeSwitch mode={shownMode} {windowClass} onchange={chooseMode} />
               </div>
@@ -1432,7 +1534,7 @@ import { watchViewport } from './lib/viewport'
   /*
     KAN-1818. Written base = medium (600-839px): a slim nav rail, the list beside the note, the
     rail *below* the note. `min-width: 840px` is expanded (the original four regions);
-    `max-width: 599.98px` is compact (one screen at a time, bottom navigation bar). The numbers
+    `max-width: 599.98px` is compact (one column, the list a drawer). The numbers
     mirror `lib/windowClass.ts` and `tests/window-class.test.ts` checks them. Every grid track that
     holds content is `minmax(0, …)`, so nothing keeps a laptop-width minimum on a phone.
   */
@@ -1681,7 +1783,7 @@ import { watchViewport } from './lib/viewport'
     color: var(--on-secondary-container);
   }
 
-  .toggle .badge {
+  :is(.toggle, .round) .badge {
     position: absolute;
     top: 0.1rem;
     right: 0.05rem;
@@ -1716,26 +1818,139 @@ import { watchViewport } from './lib/viewport'
     color: var(--on-surface-variant);
   }
 
-  /* Compact: one screen at a time, the navigation bar along the bottom. The list and `main` never
-     coexist here (`shellRegions`), so both claim the one content area. */
+  /*
+    Compact (KAY-209): one column. No navigation bar: the list is a drawer over the note (the phone
+    section of NOTE-62), opened from the round button in the phone bar, and the drawer's own footer
+    holds Files, Search, Graph and Settings. The page keeps clear of the notch and home bar with
+    the safe-area insets (the viewport meta has `viewport-fit=cover`).
+  */
   @media (max-width: 599.98px) {
     .shell,
     .shell:has(> .list-panel),
     .shell.unauthenticated {
-      grid-template-areas: 'topbar' 'main' 'rail' 'nav';
+      grid-template-areas: 'topbar' 'main';
       grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: auto minmax(0, 1fr) auto auto;
+      grid-template-rows: auto minmax(0, 1fr);
+      padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px)
+        env(safe-area-inset-left, 0px);
     }
 
-    /* KAN-1826: the toolbar takes the bottom edge while a note is being edited. */
-    .shell.toolbar-open > :global(.nav-column) {
-      display: none;
+    .phonebar {
+      display: flex;
+      grid-area: topbar;
+      align-items: center;
+      gap: var(--space-2);
+      min-width: 0;
+      padding: var(--space-2) var(--space-3);
+    }
+
+    .phone-mode {
+      flex: 1;
+      min-width: 0;
+    }
+
+    /* A round control that floats over the page: a tonal circle, a shadow only because it floats. */
+    .round {
+      position: relative;
+      display: inline-flex;
+      flex: none;
+      align-items: center;
+      justify-content: center;
+      width: 2.75rem;
+      height: 2.75rem;
+      padding: 0;
+      border: 0;
+      border-radius: var(--shape-full);
+      background: var(--surface-container-high);
+      box-shadow: var(--elevation-float);
+      color: var(--on-surface);
+      cursor: pointer;
+    }
+
+    .round.on {
+      background: var(--secondary-container);
+      color: var(--on-secondary-container);
+    }
+
+    /* Without a note there is only the one button: keep it left, whatever follows. */
+    .phonebar > .details-toggle {
+      margin-left: auto;
+    }
+
+    .phone-mode + .details-toggle {
+      margin-left: 0;
+    }
+
+    /* The list is the drawer: off-screen and `inert` while closed (the wrapper sets it), a modal
+       panel over the dimmed page while open. */
+    .list-panel {
+      position: fixed;
+      inset: 0 auto 0 0;
+      z-index: 40;
+      width: min(328px, 86vw);
+      padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+      border-radius: 0 var(--shape-xl) var(--shape-xl) 0;
+      background: var(--surface-container);
+      outline: none;
+      transform: translateX(-100%);
+      visibility: hidden;
+    }
+
+    .list-panel.open {
+      transform: none;
+      visibility: visible;
+    }
+
+    /* A leftward swipe closes the drawer, so the browser must not claim a horizontal drag. The
+       effective touch-action stops at the nearest scroll container (the list), hence the `*`. */
+    .list-panel,
+    .list-panel :global(*) {
+      touch-action: pan-y;
+    }
+
+    .list-panel > :global(.sidebar) {
+      border-right: 0;
+    }
+
+    .drawer-scrim {
+      position: fixed;
+      inset: 0;
+      z-index: 39;
+      background: color-mix(in srgb, var(--scrim) 40%, transparent);
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      .list-panel {
+        transition:
+          transform 0.25s ease-out,
+          visibility 0s linear 0.25s;
+      }
+
+      .list-panel.open {
+        transition: transform 0.25s ease-out;
+      }
+
+      .drawer-scrim {
+        animation: scrim-in 0.2s ease-out;
+      }
+
+      @keyframes scrim-in {
+        from {
+          opacity: 0;
+        }
+      }
+    }
+
+    /* KAY-209: the toolbar takes the bottom edge while a note is being edited (the keyboard is up). */
+    .shell.toolbar-open .phonebar {
+      padding-block: var(--space-1);
     }
 
     /* KAN-1826: a phone's keyboard leaves about half the screen. While the editor has focus the
        document gets it: the title and path step aside, and the editor may shrink below its usual
-       minimum. Save and the mode switch stay: on an iPhone there is no key to dismiss the keyboard,
-       and switching to Read is how a person leaves editing. Everything is back once focus leaves. */
+       minimum. The mode switch stays in the bar: on an iPhone there is no key to dismiss the
+       keyboard, and switching to Read is how a person leaves editing. Everything is back once focus
+       leaves. */
     .shell.toolbar-open .note-screen :global(.pane > header) {
       display: none;
     }
@@ -1744,21 +1959,9 @@ import { watchViewport } from './lib/viewport'
       min-height: 0;
     }
 
-    .shell.toolbar-open .mode-bar {
-      padding-top: 0.25rem;
-    }
-
     .shell.toolbar-open .note-screen :global(.pane) {
       gap: 0.5rem;
       padding-block: 0.5rem;
-    }
-
-    .list-panel {
-      grid-area: main;
-    }
-
-    .list-panel > :global(.sidebar) {
-      border-right: 0;
     }
 
     .topbar {
@@ -1770,24 +1973,6 @@ import { watchViewport } from './lib/viewport'
 
     .tagline {
       display: none;
-    }
-
-    .back {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.4rem;
-      min-height: 2.75rem;
-      margin-left: -0.5rem;
-      padding: 0 0.5rem;
-    }
-
-    .toggle {
-      width: 2.75rem;
-      height: 2.75rem;
-    }
-
-    .mode-bar {
-      padding: 0.5rem 1rem 0;
     }
   }
 

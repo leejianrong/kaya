@@ -25,8 +25,8 @@ describe("desktopChrome", () => {
     expect(desktopChrome("expanded", note, false)).toBe(false);
   });
 
-  it("leaves the bare credential pages alone", () => {
-    expect(desktopChrome("expanded", { name: "tokens" }, true)).toBe(false);
+  it("leaves the device page alone, and gives Tokens the Settings frame (KAY-188)", () => {
+    expect(desktopChrome("expanded", { name: "tokens" }, true)).toBe(true);
     expect(desktopChrome("expanded", { name: "device" }, true)).toBe(false);
   });
 });

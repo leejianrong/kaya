@@ -572,7 +572,7 @@ describe('the nav column', () => {
     expect(target.querySelector('[data-testid="nav-item-notes"]')?.getAttribute('aria-current')).toBeNull()
   })
 
-  it('still renders, with Settings active, on the /tokens route — no sidebar there to anchor to', async () => {
+  it('still renders, with Settings active, on the /tokens route', async () => {
     window.history.pushState({}, '', '/tokens')
     auth.setToken(FAKE_TOKEN)
     const target = render(App, {})
@@ -581,7 +581,8 @@ describe('the nav column', () => {
     expect(target.querySelector('[data-testid="nav-item-settings"]')?.getAttribute('aria-current')).toBe(
       'page',
     )
-    expect(target.querySelector('.sidebar')).toBeNull()
+    // KAY-188: the same frame as every other Settings page, so the header does not move.
+    expect(target.querySelector('.sidebar')).not.toBeNull()
   })
 
   it('navigates to /graph without a reload when clicked', async () => {

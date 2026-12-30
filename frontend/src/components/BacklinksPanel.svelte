@@ -419,4 +419,12 @@
     border-radius: var(--shape-md);
     font-size: var(--type-body-medium-size);
   }
+
+  /* KAY-209/KAY-188: touch targets on a phone, 44px. */
+  @media (max-width: 599.98px) {
+    .refresh {
+      min-height: 2.75rem;
+      padding-inline: 0.9rem;
+    }
+  }
 </style>
