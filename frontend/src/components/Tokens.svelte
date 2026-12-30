@@ -304,6 +304,9 @@
 
   form input,
   form select {
+    flex: 1 1 10rem;
+    min-width: 0;
+    max-width: 100%;
     padding: 0.4rem 0.6rem;
     border: 1px solid var(--outline);
     border-radius: var(--shape-xs);

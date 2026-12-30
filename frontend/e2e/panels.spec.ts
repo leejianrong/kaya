@@ -148,7 +148,7 @@ test("medium: the list resizes within what the note can spare; the pane stays be
   }
 });
 
-test("compact: a full-screen list, no handles, no panel button, and Links stays a sheet", async ({
+test("compact: the list is a 328px drawer, no handles, no panel button, and Links stays a sheet", async ({
   authedPage: page,
   request,
 }) => {
@@ -161,7 +161,7 @@ test("compact: a full-screen list, no handles, no panel button, and Links stays 
     await page.setViewportSize({ width: 390, height: 800 });
     await page.goto("/");
     await expect(page.locator(".sidebar")).toBeVisible();
-    expect(await width(page, ".sidebar")).toBe(390);
+    await expect.poll(() => width(page, ".sidebar")).toBe(328);
     await expect(page.locator('[role="separator"]')).toHaveCount(0);
     await expect(page.getByTestId("toggle-list")).toHaveCount(0);
 

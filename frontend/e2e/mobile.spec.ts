@@ -129,7 +129,7 @@ test('no authed route scrolls sideways, at the narrowest supported width', async
     await page.setViewportSize({ width: 320, height: 640 })
     for (const path of ['/', `/notes/${note.ref}`, '/graph', '/settings', '/tokens', '/pandan', '/device']) {
       await page.goto(path)
-      await expect(page.locator('main')).toBeVisible()
+      await expect(page.locator('main').first()).toBeVisible()
       await noHorizontalScroll(page)
     }
   } finally {
@@ -162,9 +162,9 @@ test('Read / Edit on a phone: a saved note opens in Read, Split is absent, Edit 
     await expect(page.getByTestId('delete-button')).toHaveCount(0)
     await noHorizontalScroll(page)
 
-    // The segments are touch targets and the control spans the screen.
+    // The segments are touch targets and the control fills the phone bar between the round buttons.
     const switchBox = (await page.getByTestId('mode-switch').boundingBox())!
-    expect(switchBox.width).toBeGreaterThanOrEqual(page.viewportSize()!.width - 40)
+    expect(switchBox.width).toBeGreaterThanOrEqual(page.viewportSize()!.width - 150)
     for (const mode of ['read', 'edit']) {
       expect((await page.getByTestId(`mode-${mode}`).boundingBox())!.height).toBeGreaterThanOrEqual(44)
     }

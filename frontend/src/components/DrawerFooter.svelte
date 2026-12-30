@@ -12,6 +12,7 @@
   import { DRAWER_SWITCH, type DrawerPanel } from '../lib/drawer'
   import { interceptClick, type Route } from '../lib/router'
   import { NAV_DESTINATIONS, navActive } from '../lib/shell'
+  import Logo from './Logo.svelte'
   import NavIcon from './NavIcon.svelte'
 
   const {
@@ -25,6 +26,7 @@
 </script>
 
 <nav class="foot" aria-label="Sections" data-testid="nav-column">
+  <span class="brand"><Logo size={20} /><span>kaya</span></span>
   <div class="switch" role="group" aria-label="Sidebar panel">
     {#each DRAWER_SWITCH as option (option.id)}
       {#if option.id === 'graph' && graph}
@@ -74,9 +76,22 @@
   .foot {
     display: flex;
     flex: none;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
     padding: var(--space-2) var(--space-3) var(--space-3);
+  }
+
+  /* The reference's vault name above the pill: here the app's mark and name. */
+  .brand {
+    display: inline-flex;
+    flex-basis: 100%;
+    align-items: center;
+    gap: var(--space-2);
+    padding-left: var(--space-2);
+    color: var(--on-surface);
+    font-size: var(--ui-size-small);
+    font-weight: 600;
   }
 
   .switch {
