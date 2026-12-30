@@ -284,6 +284,7 @@ def _add_note_verbs(note_commands, flags: argparse.ArgumentParser) -> None:
         metavar="TERM",
         help=(
             "search title and body, ranked by relevance (KAN-558); omit to list every note. "
+            'Operators: path:x, title:x (and -path:x), "exact phrase", -word. '
             "A present but blank term is refused (400)"
         ),
     )

@@ -41,6 +41,30 @@ Omit it to list everything. A present-but-blank term is refused with `400` (exit
 treated as "no search" — an empty string and an absent flag mean different things, and only one of
 them means "list everything".
 
+### Search operators
+
+The same grammar works in the CLI, the `search_notes` MCP tool and the web app's Search panel
+(Ctrl/Cmd+Shift+F). Operators combine freely.
+
+| Write | Means |
+|---|---|
+| `runbook deploy` | both words (stemmed: `runbooks` finds `runbook`) |
+| `"reading list"` | the exact phrase |
+| `-archived` | notes without the word |
+| `path:projects/kaya` | path contains the text, any case |
+| `title:plan` | title contains the text |
+| `-path:archive`, `-title:draft` | exclude by path or title |
+| `path:"meeting notes"` | quote a value that has spaces |
+
+```bash
+kaya note list --q 'deploy path:projects -archived'
+```
+
+A query of only `path:` or `title:` filters lists the matches newest first. There are no tags, so
+`tag:x` and `#x` are plain text, and so is any other `word:`; an unknown operator is searched
+literally, never refused. Search results show the matching lines (the API's `context` field; the
+CLI's default columns leave it out).
+
 ## One note in detail
 
 ```console
