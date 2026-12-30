@@ -54,18 +54,26 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.refs import NoteFromRef
 from app.api.schemas import LinkList, LinkRead, NoteList, NoteRead
-from app.auth import Principal, get_principal, notes_linking_to, notes_named_by_id
+from app.auth import (
+    Principal,
+    error_body,
+    get_principal,
+    notes_linking_to,
+    notes_mentioning,
+    notes_named_by_id,
+)
 from app.db import get_session
 from app.integrations.card_resolution import ResolvedTicket, classify_ref
 from app.integrations.dependencies import CardResolutionBearer, CardResolver
 from app.models import Note
 from app.models.note_link import TARGET_KIND_NOTE, NoteLink
+from app.wikilinks import parse_card_target
 
 router = APIRouter(prefix="/api/v1", tags=["links"])
 
@@ -328,4 +336,30 @@ def note_backlinks(note: NoteFromRef, principal: CurrentPrincipal, session: DbSe
     this function to get wrong (ADR 0008).
     """
     statement = notes_linking_to(principal, note.id)
+    return NoteList(notes=[NoteRead.of(found) for found in session.scalars(statement)])
+
+
+@router.get(
+    "/mentions/{target}",
+    summary="The notes whose body cites a Pandan card or epic",
+)
+def card_mentions(target: str, principal: CurrentPrincipal, session: DbSession) -> NoteList:
+    """Every note the caller may read containing ``[[KAN-12]]`` / ``[[EPIC-3]]`` (ADR 0021).
+
+    The reverse of ``/links``' card rows, found from the ref text alone: one local query, no bearer,
+    no resolver, so it answers with pandan stopped and says nothing about whether the card exists
+    or who may see it. A ref nobody cites is a `200` with an empty list. Anything that is not a
+    card or epic ref is a `422` (a note ref belongs to ``/notes/{ref}/backlinks``).
+    """
+    canonical = parse_card_target(target)
+    if canonical is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=error_body(
+                "invalid_card_ref",
+                f"not a card or epic reference: {target!r}. Use KAN-12 or EPIC-3.",
+                ref=target,
+            ),
+        )
+    statement = notes_mentioning(principal, canonical)
     return NoteList(notes=[NoteRead.of(found) for found in session.scalars(statement)])

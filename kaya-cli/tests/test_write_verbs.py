@@ -187,9 +187,26 @@ def test_move_is_the_same_request_as_editing_the_path(answering) -> None:
     assert move_request.content == edit_request.content
 
 
-def test_move_needs_both_a_ref_and_a_path(capsys) -> None:
+def test_move_needs_a_path_or_a_container(capsys, answering) -> None:
+    answering(200, GROCERIES)
     assert main(["note", "move", "NOTE-12"]) == 2
-    assert "path" in capsys.readouterr().err
+    assert "nothing to change" in capsys.readouterr().out
+
+
+def test_move_to_a_workspace_sends_the_id_and_no_prompt(answering) -> None:
+    seen = answering(200, {"ref": "NOTE-12", "workspace_id": 4})
+    assert main(["note", "move", "NOTE-12", "--workspace", "4"]) == 0
+    assert json.loads(seen[0].content) == {"workspace_id": 4}
+
+
+def test_move_to_personal_sends_an_explicit_null(answering) -> None:
+    seen = answering(200, {"ref": "NOTE-12", "workspace_id": None})
+    assert main(["note", "move", "NOTE-12", "--personal"]) == 0
+    assert json.loads(seen[0].content) == {"workspace_id": None}
+
+
+def test_move_refuses_both_containers(capsys) -> None:
+    assert main(["note", "move", "NOTE-12", "--workspace", "4", "--personal"]) == 2
 
 
 def test_move_has_no_precondition_flag() -> None:
@@ -369,3 +386,82 @@ def test_a_write_makes_exactly_one_request(answering) -> None:
     assert seen[0] is writes[0]
     assert all(r.url.path.endswith("/format-check") for r in seen[1:])
     assert len(seen) <= 2
+
+
+def test_tree_lists_one_level_of_the_folder_tree(capsys, answering) -> None:
+    seen = answering(200, {"notes": [{**GROCERIES, "path": "home/a/b.md"}, GROCERIES]})
+
+    assert main(["note", "tree", "home", "--personal", "--json"]) == 0
+    assert (seen[0].method, seen[0].url.path) == ("GET", "/api/v1/notes")
+    assert seen[0].url.params["workspace_id"] == "personal"
+    rows = json.loads(capsys.readouterr().out)["entries"]
+    assert [(r["path"], r["kind"]) for r in rows] == [
+        ("home/a", "folder"),
+        ("home/groceries.md", "note"),
+    ]
+
+
+# ------------------------------------------------------------ sections (KAY-220)
+
+SECTIONED = {**GROCERIES, "body": "# List\n\n## Dairy\n\nmilk\n\n## Veg\n\nkale\n"}
+
+
+def sectioned(fake_api):
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json=SECTIONED)
+        return httpx.Response(200, json={**SECTIONED, **json.loads(request.content)})
+
+    return fake_api(handle)
+
+
+def test_outline_prints_the_heading_map(capsys, answering) -> None:
+    answering(200, SECTIONED)
+    assert main(["note", "outline", "NOTE-12", "--json"]) == 0
+    out = json.loads(capsys.readouterr().out)["headings"]
+    assert [(h["line"], h["level"], h["heading"]) for h in out] == [
+        (1, 1, "List"),
+        (3, 2, "Dairy"),
+        (7, 2, "Veg"),
+    ]
+
+
+def test_get_section_reads_one_section(capsys, answering) -> None:
+    answering(200, SECTIONED)
+    assert main(["note", "get", "NOTE-12", "--section", "Veg", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["body"] == "## Veg\n\nkale"
+
+
+def test_get_an_unknown_section_is_a_usage_error(capsys, answering) -> None:
+    answering(200, SECTIONED)
+    assert main(["note", "get", "NOTE-12", "--section", "Fruit"]) == 2
+    assert "no section 'Fruit'" in capsys.readouterr().out
+
+
+def test_edit_section_replaces_it_and_guards_with_the_read(fake_api) -> None:
+    seen = sectioned(fake_api)
+    assert main(["note", "edit", "NOTE-12", "--section", "Dairy", "--body", "oat milk"]) == 0
+    sent = json.loads(seen[1].content)
+    assert sent["body"] == "# List\n\n## Dairy\n\noat milk\n\n## Veg\n\nkale\n"
+    assert sent["if_updated_at"] == SECTIONED["updated_at"]
+
+
+def test_edit_section_without_a_body_or_with_a_title_is_a_usage_error(answering) -> None:
+    answering(200, SECTIONED)
+    assert main(["note", "edit", "NOTE-12", "--section", "Dairy"]) == 2
+    both = ["--section", "Dairy", "--body", "x", "--title", "t"]
+    assert main(["note", "edit", "NOTE-12", *both]) == 2
+
+
+def test_append_adds_to_a_section_or_the_note(fake_api) -> None:
+    seen = sectioned(fake_api)
+    assert main(["note", "append", "NOTE-12", "--section", "Dairy", "--body", "eggs"]) == 0
+    assert "milk\n\neggs\n\n## Veg" in json.loads(seen[1].content)["body"]
+    assert main(["note", "append", "NOTE-12", "--body", "end", "--if-updated-at", "T"]) == 0
+    sent = json.loads(seen[3].content)
+    assert sent["body"].endswith("kale\n\nend\n") and sent["if_updated_at"] == "T"
+
+
+def test_append_needs_text(answering) -> None:
+    answering(200, SECTIONED)
+    assert main(["note", "append", "NOTE-12"]) == 2

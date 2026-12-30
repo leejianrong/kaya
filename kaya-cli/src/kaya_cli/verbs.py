@@ -108,6 +108,7 @@ from kaya_client import (
     TOKEN_ENV,
     KayaClient,
     Payload,
+    UsageError,
     api_url,
     open_client,
     path_payload,
@@ -135,12 +136,21 @@ DIFF = "diff"
 DELETE = "delete"
 TRASH = "trash"
 RESTORE = "restore"
+RESTORE_VERSION = "restore-version"
 PURGE = "purge"
+TREE = "tree"
+OUTLINE = "outline"
+APPEND = "append"
 EXPORT = "export"
 IMPORT = "import"
 
 LINKS = "links"
 BACKLINKS = "backlinks"
+MENTIONS = "mentions"
+ATTACH = "attach"
+ATTACHMENTS = "attachments"
+ATTACHMENT_GET = "attachment-get"
+ATTACHMENT_DELETE = "attachment-delete"
 
 EXPORT_ALL = "export-all"
 IMPORT_ALL = "import-all"
@@ -169,6 +179,22 @@ They are also the first rows in ``VERBS`` whose key is ``(word, None)``. The pai
 answer rather than a sentinel — the same ``None`` ``build_parser``'s ``set_defaults`` leaves for a
 bare `kaya`, and the reason both dispatch through one lookup with no branch.
 """
+
+WORKSPACES = "workspaces"
+WORKSPACE_GET = "workspace-get"
+WORKSPACE_CREATE = "workspace-create"
+WORKSPACE_DELETE = "workspace-delete"
+MEMBERS = "members"
+MEMBER_ADD = "member-add"
+MEMBER_ROLE = "member-role"
+MEMBER_REMOVE = "member-remove"
+MEMBER_LEAVE = "member-leave"
+WHOAMI = "whoami"
+"""KAY-175's workspace verbs (ADR 0017): **flat top-level words, not a `workspace` group**, for
+`export-all`'s reason. `mcp/tests/test_cli_parity.py` keys subparsers on the bare word alone, and
+`workspace list/get/create/delete` and `member add/remove` would repeat `list`, `get`, `create` and
+`delete`, which `note` owns. A workspace is addressed by its numeric id (it has no ref), a member by
+the account's uuid. `member-leave` is `whoami` plus `member-remove` on your own id."""
 
 CONFIG = "config"
 SET = "set"
@@ -243,11 +269,32 @@ def _note_list(client: KayaClient, args: Namespace) -> Payload:
     KAY-140: ``--limit``/``--cursor`` are forwarded the same way and the page's ``next_cursor``
     comes back on the payload. One page per call, as `kaya_client` documents; the CLI loops nowhere.
     """
-    return client.list_notes(args.q, cursor=args.cursor, limit=args.limit)
+    return client.list_notes(
+        args.q,
+        workspace_id=args.workspace,
+        personal=args.personal,
+        cursor=args.cursor,
+        limit=args.limit,
+    )
 
 
 def _note_get(client: KayaClient, args: Namespace) -> Payload:
-    return client.get_note(args.ref)
+    return client.get_note(args.ref, section=args.section)
+
+
+def _note_outline(client: KayaClient, args: Namespace) -> Payload:
+    """`note outline <ref>` (KAY-220): the heading map; the parsing is the client's."""
+    return client.note_outline(args.ref)
+
+
+def _note_append(client: KayaClient, args: Namespace) -> Payload:
+    """`note append <ref> [--section H]` (KAY-220): one client call; the text is `--body`'s."""
+    text = resolve_body(args)
+    if text is None:
+        raise UsageError("name the text to append with --body or --body-file", arg="body")
+    return client.append_to_note(
+        args.ref, text, section=args.section, if_updated_at=args.if_updated_at
+    )
 
 
 def _note_create(client: KayaClient, args: Namespace) -> Payload:
@@ -261,6 +308,17 @@ def _note_create(client: KayaClient, args: Namespace) -> Payload:
 
 
 def _note_edit(client: KayaClient, args: Namespace) -> Payload:
+    if args.section is not None:
+        text = resolve_body(args)
+        if text is None or args.title is not None or args.path is not None:
+            raise UsageError(
+                "--section replaces one section: give --body or --body-file, and no "
+                "--title or --path",
+                arg="section",
+            )
+        return client.edit_section(
+            args.ref, args.section, text, if_updated_at=args.if_updated_at
+        )
     return client.update_note(
         args.ref,
         title=args.title,
@@ -272,7 +330,9 @@ def _note_edit(client: KayaClient, args: Namespace) -> Payload:
 
 
 def _note_move(client: KayaClient, args: Namespace) -> Payload:
-    return client.move_note(args.ref, args.path)
+    return client.move_note(
+        args.ref, args.path, workspace_id=args.workspace, personal=args.personal
+    )
 
 
 def _note_format(client: KayaClient, args: Namespace) -> Payload:
@@ -292,13 +352,20 @@ def _note_diff(client: KayaClient, args: Namespace) -> Payload:
     return client.diff_versions(args.ref, args.from_version, args.to_version)
 
 
+def _note_restore_version(client: KayaClient, args: Namespace) -> Payload:
+    """`note restore-version <ref> <version>` (KAY-221): one client call; saved as a new version."""
+    return client.restore_version(args.ref, args.number, if_updated_at=args.if_updated_at)
+
+
 def _note_delete(client: KayaClient, args: Namespace) -> Payload:
     return client.delete_note(args.ref)
 
 
 def _note_trash(client: KayaClient, args: Namespace) -> Payload:
     """`note trash`: the trashed notes, one page (KAY-139), paged like `note list`."""
-    return client.list_trash(cursor=args.cursor, limit=args.limit)
+    return client.list_trash(
+        workspace_id=args.workspace, personal=args.personal, cursor=args.cursor, limit=args.limit
+    )
 
 
 def _note_restore(client: KayaClient, args: Namespace) -> Payload:
@@ -307,6 +374,11 @@ def _note_restore(client: KayaClient, args: Namespace) -> Payload:
 
 def _note_purge(client: KayaClient, args: Namespace) -> Payload:
     return client.purge_note(args.ref)
+
+
+def _note_tree(client: KayaClient, args: Namespace) -> Payload:
+    """`note tree [path]` (KAY-219): one level of the folder tree; the grouping is the client's."""
+    return client.note_tree(args.path, workspace_id=args.workspace, personal=args.personal)
 
 
 def _note_export(client: KayaClient, args: Namespace) -> Payload:
@@ -346,6 +418,68 @@ def _backlinks(client: KayaClient, args: Namespace) -> Payload:
     return client.backlinks(args.ref)
 
 
+def _mentions(client: KayaClient, args: Namespace) -> Payload:
+    """`kaya mentions <KAN-12>`: the notes citing a Pandan card or epic (KAY-217)."""
+    return client.mentions(args.target)
+
+
+def _attach(client: KayaClient, args: Namespace) -> Payload:
+    """`kaya attach <ref> <file>` (KAY-229)."""
+    return client.attach_file(args.ref, args.file)
+
+
+def _attachments(client: KayaClient, args: Namespace) -> Payload:
+    return client.list_attachments(args.ref)
+
+
+def _attachment_get(client: KayaClient, args: Namespace) -> Payload:
+    return client.download_attachment(args.ref, args.attachment_id, args.out)
+
+
+def _attachment_delete(client: KayaClient, args: Namespace) -> Payload:
+    return client.delete_attachment(args.ref, args.attachment_id)
+
+
+def _workspaces(client: KayaClient, _args: Namespace) -> Payload:
+    return client.list_workspaces()
+
+
+def _workspace_get(client: KayaClient, args: Namespace) -> Payload:
+    return client.get_workspace(args.workspace_id)
+
+
+def _workspace_create(client: KayaClient, args: Namespace) -> Payload:
+    return client.create_workspace(args.name)
+
+
+def _workspace_delete(client: KayaClient, args: Namespace) -> Payload:
+    return client.delete_workspace(args.workspace_id)
+
+
+def _members(client: KayaClient, args: Namespace) -> Payload:
+    return client.list_members(args.workspace_id)
+
+
+def _member_add(client: KayaClient, args: Namespace) -> Payload:
+    return client.add_member(args.workspace_id, args.role, email=args.email, user_id=args.user_id)
+
+
+def _member_role(client: KayaClient, args: Namespace) -> Payload:
+    return client.set_member_role(args.workspace_id, args.user_id, args.role)
+
+
+def _member_remove(client: KayaClient, args: Namespace) -> Payload:
+    return client.remove_member(args.workspace_id, args.user_id)
+
+
+def _member_leave(client: KayaClient, args: Namespace) -> Payload:
+    return client.leave_workspace(args.workspace_id)
+
+
+def _whoami(client: KayaClient, _args: Namespace) -> Payload:
+    return client.whoami()
+
+
 # ----------------------------------------------------------------------------- config
 
 
@@ -376,6 +510,25 @@ def _config_set(args: Namespace) -> Payload:
 # ------------------------------------------------------------------------------- auth
 
 
+def _login_narrowing(args: Namespace) -> dict[str, object]:
+    """ADR 0020: `--workspace ID` (repeatable), `--personal-only` and `--no-personal` become the
+    token's allow-list, and nothing at all when none was given. A narrowing that reaches nothing
+    is a usage error here rather than a `422` after the browser has opened."""
+    ids = list(args.workspace_ids or [])
+    if args.personal_only and (ids or args.no_personal):
+        raise UsageError("--personal-only cannot be combined with --workspace or --no-personal")
+    if args.no_personal and not ids:
+        raise UsageError("--no-personal needs at least one --workspace ID")
+    narrowing: dict[str, object] = {}
+    if args.personal_only:
+        narrowing["workspace_ids"] = []
+    elif ids:
+        narrowing["workspace_ids"] = ids
+    if args.no_personal:
+        narrowing["allow_personal"] = False
+    return narrowing
+
+
 def _auth_login(args: Namespace) -> Payload:
     """`kaya auth login` (ADR 0013, KAN-1743): RFC 8628 device-flow login, no token required to
     start — the same reason `config show` is a local verb, this one must be too: `open_client()`
@@ -397,7 +550,7 @@ def _auth_login(args: Namespace) -> Payload:
     `write_settings`' own effective-configuration row, the identical shape `config set --token`
     already produces, so the confirmation says "token: set" rather than repeating the secret.
     """
-    code = request_device_code(api_url(), args.scope)
+    code = request_device_code(api_url(), args.scope, **_login_narrowing(args))
     print(f"First, visit this link in your browser:\n\n  {code.verification_uri_complete}\n")
     print(f"If it doesn't open automatically, enter this code: {code.user_code}\n")
     webbrowser.open(code.verification_uri_complete)
@@ -443,13 +596,32 @@ VERBS: Mapping[tuple[str | None, str | None], Verb] = {
     (NOTE, DELETE): _note_delete,
     (NOTE, TRASH): _note_trash,
     (NOTE, RESTORE): _note_restore,
+    (NOTE, RESTORE_VERSION): _note_restore_version,
     (NOTE, PURGE): _note_purge,
+    (NOTE, TREE): _note_tree,
+    (NOTE, OUTLINE): _note_outline,
+    (NOTE, APPEND): _note_append,
     (NOTE, EXPORT): _note_export,
     (NOTE, IMPORT): _note_import,
     (LINKS, None): _links,
     (BACKLINKS, None): _backlinks,
+    (MENTIONS, None): _mentions,
+    (ATTACH, None): _attach,
+    (ATTACHMENTS, None): _attachments,
+    (ATTACHMENT_GET, None): _attachment_get,
+    (ATTACHMENT_DELETE, None): _attachment_delete,
     (EXPORT_ALL, None): _export_all,
     (IMPORT_ALL, None): _import_all,
+    (WORKSPACES, None): _workspaces,
+    (WORKSPACE_GET, None): _workspace_get,
+    (WORKSPACE_CREATE, None): _workspace_create,
+    (WORKSPACE_DELETE, None): _workspace_delete,
+    (MEMBERS, None): _members,
+    (MEMBER_ADD, None): _member_add,
+    (MEMBER_ROLE, None): _member_role,
+    (MEMBER_REMOVE, None): _member_remove,
+    (MEMBER_LEAVE, None): _member_leave,
+    (WHOAMI, None): _whoami,
     (CONTEXT, PRINT): context.cmd_print,
 }
 """``(command, subcommand)`` → the client method that answers it, for the verbs that need a session.

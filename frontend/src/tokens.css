@@ -1,30 +1,35 @@
 /*
- * Kaya's Material 3 tokens (KAN-1828), hand-built: no component library, no runtime colour code.
+ * Kaya's tokens (KAY-196). The role names are Material 3's (components use `--primary`,
+ * `--surface-container-low`, `--shape-sm`), but the values now follow Obsidian 1.16.2 as measured
+ * in NOTE-62 (KAY-195): neutral grey surfaces, one violet accent, 4/8/12 radii, a 16/24 editor.
  *
- * Colour roles come from seed #0d9488, generated once with a throwaway script (not a dependency):
+ * What differs from before (the M3 teal set generated from seed #0d9488 with
+ * @material/material-color-utilities@0.3.0) and from Pandan's tokens: no tinted greys, the
+ * secondary family is neutral (tertiary keeps its blue), the primary is violet (hue 258), and layout, density
+ * and editor measures are tokens here rather than numbers in components. Pandan keeps its own set.
  *
- *   npm i @material/material-color-utilities@0.3.0
- *   themeFromSourceColor(argbFromHex('#0d9488')).schemes.light | .dark   // hexFromArgb of each role
- *
- * ok/warn are TonalPalette.fromHueAndChroma(145, 40) and (70, 60) at tones 35/90/10 (light) and
- * 80/20/90 (dark). The surface-container tiers are the plan artifact's neutral steps. The scrim and
- * shadow roles are black. tests/tokens-contrast.test.ts checks the text pairs (>= 4.5:1) and the
- * outline (>= 3:1) in both schemes; tests/tokens-shape.test.ts checks every role has both values and
- * that no component spells a colour out. The dark block is the same names again, switched by
+ * Colour. Obsidian's accent is hsl(258, 88%, 66%) = #8a5cf5, but that is 4.26:1 on white and 4.0:1
+ * on #1c1c1c, short of the 4.5:1 text bar, so `--primary` is the same hue moved just far enough:
+ * #6d3be3 (light) and #a886f9 (dark). Surfaces map to Obsidian's: light page #ffffff, alt #fafafa,
+ * sidebars #f6f6f6, border #e4e4e4, text #222 / muted #5c5c5c; dark page #1c1c1c, alt #232323,
+ * sidebars #282828, border #333, text #dadada / muted #b3b3b3. ok, warn, error and the logo colours
+ * are unchanged. tests/tokens-contrast.test.ts checks the text pairs (>= 4.5:1) and the outline
+ * (>= 3:1) in both schemes; tests/tokens-shape.test.ts checks every role has both values and that no
+ * component spells a colour out. The dark block is the same names again, switched by
  * prefers-color-scheme (the app has no manual theme switch).
  *
  * Components use role names. The old names (--bg, --text, --accent ...) are aliases kept so a
  * component can move over one at a time.
  */
 :root {
-  --primary: #006a61;
+  --primary: #6d3be3;
   --on-primary: #ffffff;
-  --primary-container: #73f8e7;
-  --on-primary-container: #00201d;
-  --secondary: #4a635f;
+  --primary-container: #e9e0ff;
+  --on-primary-container: #22005d;
+  --secondary: #5c5c5c;
   --on-secondary: #ffffff;
-  --secondary-container: #cce8e3;
-  --on-secondary-container: #05201c;
+  --secondary-container: #ececec;
+  --on-secondary-container: #222222;
   --tertiary: #46617a;
   --on-tertiary: #ffffff;
   --tertiary-container: #cde5ff;
@@ -39,26 +44,55 @@
   --warn: #754800;
   --warn-container: #ffddb8;
   --on-warn-container: #2b1700;
-  --surface: #fafdfb;
-  --on-surface: #191c1b;
-  --surface-variant: #dae5e2;
-  --on-surface-variant: #3f4947;
-  --outline: #6f7977;
-  --outline-variant: #bec9c6;
+  --surface: #ffffff;
+  --on-surface: #222222;
+  --surface-variant: #ececec;
+  --on-surface-variant: #5c5c5c;
+  --outline: #858585;
+  --outline-variant: #e4e4e4;
   --surface-container-lowest: #ffffff;
-  --surface-container-low: #f4f7f5;
-  --surface-container: #eef1ef;
-  --surface-container-high: #e8ebe9;
-  --surface-container-highest: #e3e6e4;
-  --inverse-surface: #2d3130;
-  --inverse-on-surface: #eff1ef;
-  --inverse-primary: #52dbcb;
+  --surface-container-low: #fafafa;
+  --surface-container: #f6f6f6;
+  --surface-container-high: #efefef;
+  --surface-container-highest: #e8e8e8;
+  --inverse-surface: #2d2d2d;
+  --inverse-on-surface: #eeeeee;
+  --inverse-primary: #a886f9;
   --scrim: #000000;
   --shadow: #000000;
   --logo-k: #33403d;
   --logo-toast: #d98a1f;
   --logo-kaya: #1fa37a;
   --logo-lt: #d5f7ea;
+
+  /* Layout and density (Obsidian, desktop 1440x900). Sizes the shell (KAY-197) and explorer
+   * (KAY-198) read; the window-class breakpoints stay in lib/windowClass.ts. */
+  --sidebar-width: 300px;
+  --header-height: 40px;
+  --tab-height: 25px;
+  --status-bar-height: 27px;
+  --explorer-row-height: 25px;
+  --explorer-indent: 24px;
+  --editor-line-width: 700px;
+  --editor-margin: 32px;
+
+  /* Spacing steps. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 32px;
+
+  /* UI and editor text. Editor body is 16/24; headings scale from it. */
+  --ui-size: 0.9375rem;
+  --ui-size-small: 0.8125rem;
+  --ui-size-smaller: 0.75rem;
+  --editor-size: 1rem;
+  --editor-line: 1.5;
+  --editor-h1: 1.618em;
+  --editor-h2: 1.462em;
+  --editor-h3: 1.318em;
+  --editor-h1-weight: 700;
 
   /* Type scale (M3 roles). The system font stack stays: no web font blocks first paint. */
   --type-display-large-size: 3.5625rem; --type-display-large-line: 4rem; --type-display-large-weight: 400;
@@ -128,14 +162,14 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --primary: #52dbcb;
-    --on-primary: #003732;
-    --primary-container: #005049;
-    --on-primary-container: #73f8e7;
-    --secondary: #b1ccc7;
-    --on-secondary: #1c3531;
-    --secondary-container: #324b48;
-    --on-secondary-container: #cce8e3;
+    --primary: #a886f9;
+    --on-primary: #2a0f6b;
+    --primary-container: #3b2a80;
+    --on-primary-container: #e6dcff;
+    --secondary: #b3b3b3;
+    --on-secondary: #1c1c1c;
+    --secondary-container: #3a3a3a;
+    --on-secondary-container: #dadada;
     --tertiary: #aecae6;
     --on-tertiary: #163349;
     --tertiary-container: #2e4961;
@@ -150,20 +184,20 @@
     --warn: #ffb960;
     --warn-container: #472a00;
     --on-warn-container: #ffddb8;
-    --surface: #191c1b;
-    --on-surface: #e0e3e1;
-    --surface-variant: #3f4947;
-    --on-surface-variant: #bec9c6;
-    --outline: #899390;
-    --outline-variant: #3f4947;
-    --surface-container-lowest: #0e1211;
-    --surface-container-low: #1d2120;
-    --surface-container: #212524;
-    --surface-container-high: #2b2f2e;
-    --surface-container-highest: #363a39;
-    --inverse-surface: #e0e3e1;
-    --inverse-on-surface: #2d3130;
-    --inverse-primary: #006a61;
+    --surface: #1c1c1c;
+    --on-surface: #dadada;
+    --surface-variant: #333333;
+    --on-surface-variant: #b3b3b3;
+    --outline: #8a8a8a;
+    --outline-variant: #333333;
+    --surface-container-lowest: #161616;
+    --surface-container-low: #232323;
+    --surface-container: #282828;
+    --surface-container-high: #303030;
+    --surface-container-highest: #3a3a3a;
+    --inverse-surface: #dadada;
+    --inverse-on-surface: #1c1c1c;
+    --inverse-primary: #6d3be3;
     --scrim: #000000;
     --shadow: #000000;
     --logo-k: #e3ebe8;

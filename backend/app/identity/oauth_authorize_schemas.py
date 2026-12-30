@@ -8,9 +8,10 @@ Separate from `app/identity/device_flow_schemas.py` for the same reason that fil
 from pydantic import BaseModel
 
 from app.identity.pat_schemas import TokenScope
+from app.identity.token_narrowing import TokenNarrowing
 
 
-class AuthorizeParams(BaseModel):
+class AuthorizeParams(TokenNarrowing):
     """The OAuth params a browser-embedded client's redirect to `GET /auth/authorize` carries
     (RFC 6749 §4.1.1 + PKCE + RFC 8707), and that `GET /auth/authorize/info`/
     `POST /auth/authorize/approve`/`deny` (ADR 0014) all re-validate independently rather than

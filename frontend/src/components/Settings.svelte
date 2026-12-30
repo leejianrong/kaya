@@ -1,26 +1,23 @@
 <!--
-  KAN-1815: the Settings page, `/settings`. "Format on save" (account-level, below) and, since
-  KAN-1997, "Full-width reading" (per browser, `localStorage` via `lib/preferences.ts`).
+  KAN-1815: the Settings pane, `/settings/:section`. KAY-207 reorganised it into the Obsidian pattern:
+  `SettingsLayout.svelte` supplies the category list, this file renders one category's grouped rows
+  (`SettingRow`) for the five categories that live here. Workspaces, Access tokens and Pandan link
+  are their own routes and components, reached from the same list.
 
-  Stored server-side per kaya account (`/api/v1/preferences`), so the choice follows the account
-  across browsers. An account that never chose reads ON — the server applies that default, so there
-  is nothing to backfill and nothing for this component to special-case.
+  - Editor: "Format on save" (account-level, `/api/v1/preferences`), and
+  - Appearance: "Full-width reading" (per browser, `localStorage` via `lib/preferences.ts`; KAN-1997).
+    There is no theme switch: colours follow `prefers-color-scheme`.
+  - Files & links: Trash. Hotkeys: the shortcuts the app has (read-only). About: the pandan board
+    link, shown only when the operator configured one (`resolvePandanHref`).
 
-  **The help text is a promise about scope, and it is load-bearing**: the toggle governs saves made
-  from this browser app only. The CLI and MCP never format implicitly. Anything that changes that
-  must change the text in the same PR.
+  **The help text is a promise about scope, and it is load-bearing**: format-on-save governs saves
+  made from this browser app only. The CLI and MCP never format implicitly. Anything that changes
+  that must change the text in the same PR.
 
-  Nested inside `App.svelte`'s `authed` branch like `PandanConnect.svelte`: reaching it already
-  means holding a working credential, and there is no bootstrap problem to special-case out of it.
-
-  KAN-1818: also the home of what used to sit in the header and the nav column — **Access tokens**
-  (`/tokens`), **Pandan connection** (`/pandan`) and, when the operator configured one, the pandan
-  board link (resolved by `resolvePandanHref`, hidden entirely rather than dead when unset). Those
-  routes still exist; this page is just how a person gets to them now.
-
-  The checkbox is written optimistically and put back if the write fails, with the reason shown —
-  a toggle that reads "off" while the server still says "on" would make the next save format a note
-  the user believes it won't.
+  Nested inside `App.svelte`'s `authed` branch: reaching it already means holding a working
+  credential. The format checkbox is written optimistically and put back if the write fails, with
+  the reason shown: a toggle that reads "off" while the server still says "on" would make the next
+  save format a note the user believes it won't.
 -->
 <script lang="ts">
   import { ApiError } from '../lib/api'
@@ -34,6 +31,10 @@
   } from '../lib/preferences'
   import { resolvePandanHref } from '../lib/meta'
   import { interceptClick } from '../lib/router'
+  import { HOTKEYS, type SettingsSection } from '../lib/settingsNav'
+  import SettingRow from './SettingRow.svelte'
+
+  let { section = 'editor' }: { section?: SettingsSection } = $props()
 
   type Phase = 'loading' | 'ready'
 
@@ -103,76 +104,102 @@
   }
 </script>
 
-<section class="settings" data-testid="settings-page">
-  <h1>Settings</h1>
-
-  {#if phase === 'loading'}
-    <p>Loading your settings…</p>
-  {:else}
-    <div class="setting">
-      <label for="format-on-save">
+<section class="settings" data-testid="settings-page" data-section={section}>
+  {#if section === 'editor'}
+    <h1>Editor</h1>
+    <h2>Saving</h2>
+    <div class="group">
+      {#if phase === 'loading'}
+        <p class="loading">Loading your settings…</p>
+      {:else}
+        <SettingRow
+          title="Format on save"
+          labelFor="format-on-save"
+          helpId="format-on-save-help"
+          description="Tidies a note's markdown (spacing, list markers, table alignment) when you save it from this browser app. It applies to browser saves only: the CLI and MCP never format implicitly. When off, your text is stored exactly as typed."
+        >
+          <input
+            id="format-on-save"
+            type="checkbox"
+            checked={formatOnSave}
+            disabled={busy}
+            onchange={toggle}
+            data-testid="format-on-save"
+          />
+        </SettingRow>
+      {/if}
+    </div>
+  {:else if section === 'appearance'}
+    <h1>Appearance</h1>
+    <h2>Reading</h2>
+    <div class="group">
+      <!-- KAN-1997: a per-browser choice (`localStorage`), so it needs no load and is always shown. -->
+      <SettingRow
+        title="Full-width reading"
+        labelFor="full-width-reading"
+        helpId="full-width-reading-help"
+        description="Read mode keeps text to a comfortable line length by default. Turn this on to let it fill the whole pane. Tables, code and images always use the available width. This applies to this browser only."
+      >
         <input
-          id="format-on-save"
+          id="full-width-reading"
           type="checkbox"
-          checked={formatOnSave}
-          disabled={busy}
-          onchange={toggle}
-          data-testid="format-on-save"
+          checked={fullWidthReading}
+          onchange={toggleFullWidth}
+          data-testid="full-width-reading"
         />
-        Format on save
-      </label>
-      <p class="help" data-testid="format-on-save-help">
-        Tidies a note's markdown (spacing, list markers, table alignment) when you save it from this
-        browser app. It applies to browser saves only: the CLI and MCP never format implicitly. When
-        off, your text is stored exactly as typed.
-      </p>
+      </SettingRow>
+    </div>
+  {:else if section === 'files'}
+    <h1>Files &amp; links</h1>
+    <h2>Notes</h2>
+    <div class="group" data-testid="settings-links">
+      <SettingRow title="Trash" description="Restore deleted notes, or delete them for good.">
+        <a
+          class="action"
+          href="/trash"
+          onclick={(event) => interceptClick(event, '/trash')}
+          data-testid="settings-trash"
+        >
+          Open trash
+        </a>
+      </SettingRow>
+    </div>
+  {:else if section === 'hotkeys'}
+    <h1>Hotkeys</h1>
+    <h2>Shortcuts</h2>
+    <p class="note">These are fixed: kaya does not rebind keys yet.</p>
+    <div class="group" data-testid="hotkeys">
+      {#each HOTKEYS as hotkey (hotkey.action)}
+        <SettingRow title={hotkey.action} description={hotkey.where}>
+          <span class="keys">
+            {#each hotkey.keys as key (key)}<kbd>{key}</kbd>{/each}
+          </span>
+        </SettingRow>
+      {/each}
+    </div>
+  {:else}
+    <h1>About</h1>
+    <h2>kaya</h2>
+    <div class="group">
+      <SettingRow
+        title="Kaya"
+        description="Markdown notes for people and agents. The CLI and the hosted MCP endpoint read and write the same notes as this app."
+      />
+      {#if pandanHref}
+        <SettingRow title="pandan" description="Open the pandan board in a new tab.">
+          <a
+            class="action"
+            href={pandanHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="pandan-link"
+          >
+            pandan board
+          </a>
+        </SettingRow>
+      {/if}
     </div>
   {/if}
-
-  <!-- KAN-1997: a per-browser choice (`localStorage`), so it needs no load and is always shown. -->
-  <div class="setting">
-    <label for="full-width-reading">
-      <input
-        id="full-width-reading"
-        type="checkbox"
-        checked={fullWidthReading}
-        onchange={toggleFullWidth}
-        data-testid="full-width-reading"
-      />
-      Full-width reading
-    </label>
-    <p class="help" data-testid="full-width-reading-help">
-      Read mode keeps text to a comfortable line length by default. Turn this on to let it fill the
-      whole pane. Tables, code and images always use the available width. This applies to this
-      browser only.
-    </p>
-  </div>
-
-  <nav class="links" aria-label="Account and connections" data-testid="settings-links">
-    <a href="/tokens" onclick={(event) => interceptClick(event, '/tokens')} data-testid="settings-tokens">
-      <span class="name">Access tokens</span>
-      <span class="hint">Mint and revoke tokens for the CLI and agents</span>
-    </a>
-    <a href="/trash" onclick={(event) => interceptClick(event, '/trash')} data-testid="settings-trash">
-      <span class="name">Trash</span>
-      <span class="hint">Restore deleted notes, or delete them for good</span>
-    </a>
-    <a href="/pandan" onclick={(event) => interceptClick(event, '/pandan')} data-testid="settings-pandan">
-      <span class="name">Pandan connection</span>
-      <span class="hint">Link a pandan account for board embeds</span>
-    </a>
-    {#if pandanHref}
-      <a
-        href={pandanHref}
-        target="_blank"
-        rel="noopener noreferrer"
-        data-testid="pandan-link"
-      >
-        <span class="name">pandan</span>
-        <span class="hint">Open the pandan board in a new tab</span>
-      </a>
-    {/if}
-  </nav>
 
   {#if problem}
     <p class="refused" role="alert" data-testid="problem">{problem}</p>
@@ -181,76 +208,67 @@
 
 <style>
   .settings {
-    max-width: 34rem;
-    padding: 3rem 1.5rem;
+    max-width: 40rem;
   }
 
   h1 {
-    margin: 0 0 1rem;
+    margin: 0 0 var(--space-4);
     font-size: var(--type-title-large-size);
   }
 
-  .setting label {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    font-weight: 500;
-  }
-
-  .setting + .setting {
-    margin-top: 1.25rem;
-  }
-
-  .help {
-    margin: 0.4rem 0 0 1.6rem;
+  h2 {
+    margin: var(--space-4) 0 0;
+    padding-bottom: var(--space-2);
+    border-bottom: 1px solid var(--outline-variant);
+    font-size: var(--type-title-small-size);
     color: var(--on-surface-variant);
-    font-size: var(--type-body-medium-size);
-    line-height: 1.5;
   }
 
-  .links {
-    display: flex;
-    flex-direction: column;
-    margin-top: 2rem;
-    border: 1px solid var(--outline-variant);
-    border-radius: var(--shape-md);
-    background: var(--surface-container-low);
+  .group > :global(.row:first-child) {
+    border-top: 0;
   }
 
-  .links a {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    min-height: 3.5rem;
-    padding: 0.5rem 1rem;
+  .loading,
+  .note {
+    margin: var(--space-3) 0 0;
+    color: var(--on-surface-variant);
+  }
+
+  input[type='checkbox'] {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+
+  .action {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+    padding: 0 var(--space-3);
+    border: 1px solid var(--outline);
+    border-radius: var(--shape-sm);
     color: inherit;
     text-decoration: none;
   }
 
-  .links a + a {
-    border-top: 1px solid var(--outline-variant);
-  }
-
-  .links a:hover {
+  .action:hover {
     background: var(--layer-hover);
   }
 
-  .links .name {
-    font-weight: 500;
+  .keys {
+    display: inline-flex;
+    gap: var(--space-1);
   }
 
-  .links .hint {
-    color: var(--on-surface-variant);
-    font-size: var(--type-body-medium-size);
-  }
-
-  @media (max-width: 599.98px) {
-    .settings {
-      padding: 1.5rem 1rem;
-    }
+  kbd {
+    padding: 1px var(--space-2);
+    border: 1px solid var(--outline-variant);
+    border-radius: var(--shape-xs);
+    background: var(--surface-container-low);
+    font: inherit;
+    font-size: var(--type-body-small-size);
   }
 
   .refused {
-    margin-top: 1rem;
+    margin-top: var(--space-4);
   }
 </style>

@@ -2,8 +2,8 @@
  * What the shell renders for a window class and a route (KAN-1818) — pure, so it is unit-tested
  * without a browser. `App.svelte` is the only consumer.
  *
- * - **compact**: the list and the note are separate screens (`home` is the list; every other
- *   route is `main` alone). Backlinks and history are a modal bottom sheet.
+ * - **compact** (KAY-209): the list is a drawer over the note (`lib/drawer.ts`) and there is no
+ *   navigation bar; `main` is every route's content. Backlinks and history are a modal bottom sheet.
  * - **medium**: list beside the note; backlinks and history are a pane below the note.
  * - **expanded**: list, note and a pane beside the note.
  *
@@ -22,7 +22,7 @@ import type { Route } from "./router";
 import type { WindowClass } from "./windowClass";
 
 export interface Regions {
-  /** The primary navigation (a bottom bar on compact, a rail otherwise). */
+  /** The primary navigation rail (medium; expanded draws its own in the sidebar, compact in the drawer). */
   nav: boolean;
   /** The note list (`Sidebar`). */
   list: boolean;
@@ -172,13 +172,12 @@ export function shellRegions(
     return { nav: false, list: false, main: true, supporting: NO_SUPPORT };
   }
   const compact = windowClass === "compact";
-  const listRoute = route.name !== "tokens" && route.name !== "device";
-  const list = listRoute && (!compact || route.name === "home");
-  const main = !(compact && route.name === "home");
+  // Only the device-approval page stands alone; Tokens sits in the Settings frame like its siblings.
+  const list = route.name !== "device";
   return {
-    nav: true,
+    nav: !compact,
     list,
-    main,
+    main: true,
     supporting: supportingSurface(windowClass, route, authed),
   };
 }
@@ -212,7 +211,8 @@ export const NAV_DESTINATIONS: readonly NavDestination[] = [
       r.name === "settings" ||
       r.name === "tokens" ||
       r.name === "pandan" ||
-      r.name === "trash",
+      r.name === "trash" ||
+      r.name === "workspaces",
   },
 ];
 

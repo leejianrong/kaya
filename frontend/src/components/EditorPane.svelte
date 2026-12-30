@@ -34,6 +34,8 @@ import type { EditorCommands } from '../lib/toolbar'
     focusTitle = false,
     ontitlefocused,
     mode = 'edit',
+    readonly = false,
+    workspaceName = null,
   }: {
     note: Note | null
     error: string | null
@@ -122,6 +124,15 @@ import type { EditorCommands } from '../lib/toolbar'
      */
     focusTitle?: boolean
     ontitlefocused?: () => void
+    /**
+     * KAY-175: the caller holds only READ on this note (a viewer in its workspace, ADR 0017). The
+     * editor is not editable, the title and path are not fields, and Save and Delete are gone. Like
+     * `mode` this is a styling-and-input flag: the mount effect reads it untracked, because a role
+     * only changes with the note, and a note change remounts anyway.
+     */
+    readonly?: boolean
+    /** The open note's workspace, by name, for the badge; `null` falls back to the id. */
+    workspaceName?: string | null
   } = $props()
 
   let titleEl: HTMLInputElement | undefined = $state()
@@ -136,7 +147,23 @@ import type { EditorCommands } from '../lib/toolbar'
     }
   })
 
+  /** KAY-228: the live editor's `attach`, for this pane's own Attach button. */
+  let ownCommands: EditorCommands | null = null
+  /** Names of uploads still in flight, for the status line. */
+  let uploads: string[] = $state([])
+  let fileInput: HTMLInputElement | undefined = $state()
+
+  function pickFiles(): void {
+    const chosen = Array.from(fileInput?.files ?? [])
+    if (fileInput !== undefined) {
+      fileInput.value = ''
+    }
+    attachmentError = null
+    ownCommands?.attach(chosen)
+  }
+
   function publishCommands(commands: EditorCommands | null): void {
+    ownCommands = commands
     untrack(() => oncommands)?.(commands)
   }
 
@@ -661,7 +688,7 @@ import type { EditorCommands } from '../lib/toolbar'
     opened: Note | null,
     currentLinks: Link[],
   ): EditorView {
-    const editable = opened !== null
+    const editable = opened !== null && !untrack(() => readonly)
     return loaded.createView({
       parent,
       doc: opened?.body ?? '',
@@ -670,9 +697,12 @@ import type { EditorCommands } from '../lib/toolbar'
       links: currentLinks,
       // R14 (KAN-1067): `null` in the zero state, which is what turns drop/paste-to-upload off
       // entirely inside `lib/codemirror.ts` — there is no note to attach a file to.
-      noteRef: opened?.ref ?? null,
+      noteRef: editable ? opened.ref : null,
       onAttachmentError: (message) => {
         attachmentError = message
+      },
+      onUploadsChange: (names) => {
+        uploads = [...names]
       },
       onFocusChange: publishFocus,
       onSave: onSaveKey,
@@ -987,6 +1017,7 @@ import type { EditorCommands } from '../lib/toolbar'
         onblur={() => void saveTitle()}
         onkeydown={titleKeydown}
         disabled={titleSaving}
+        {readonly}
         aria-label="Note title"
         data-testid="title-input"
       />
@@ -997,10 +1028,10 @@ import type { EditorCommands } from '../lib/toolbar'
                (KAY-175) can say a workspace's name. -->
           <span
             class="workspace-badge"
-            title="In workspace {note.workspace_id}"
+            title="In workspace {workspaceName ?? note.workspace_id}"
             data-testid="workspace-badge"
           >
-            Workspace {note.workspace_id}
+            {workspaceName ?? `Workspace ${note.workspace_id}`}
           </span>
         {/if}
         <!-- KAN-1043, BREADBOARD.md A3: an editable path field in place of the old static span.
@@ -1014,6 +1045,7 @@ import type { EditorCommands } from '../lib/toolbar'
           bind:value={pathDraft}
           onblur={() => void savePath()}
           disabled={pathSaving}
+          {readonly}
           aria-label="Note path"
           data-testid="path-input"
         />
@@ -1033,7 +1065,9 @@ import type { EditorCommands } from '../lib/toolbar'
 
     <!-- KAN-1826: Save and Delete belong to editing, so Read has neither. Unsaved text is still
          never silent there (KAN-1819's trap): a line says so and where the Save is. -->
-    {#if mode === 'read'}
+    {#if readonly}
+      <p class="unsaved" data-testid="readonly-notice">You can read this note but not change it.</p>
+    {:else if mode === 'read'}
       {#if dirty}
         <p class="unsaved" data-testid="read-unsaved">Unsaved changes. Switch to Edit to save.</p>
       {/if}
@@ -1041,6 +1075,26 @@ import type { EditorCommands } from '../lib/toolbar'
     <div class="bar">
       <button type="button" onclick={() => void save()} disabled={saving || !dirty}>
         {saving ? 'Saving…' : 'Save'}
+      </button>
+      <!-- KAY-228: the picker. A hidden file input behind a button: on a phone it opens the photo
+           library, camera or files sheet. `accept` is left open; the server decides what it takes. -->
+      <input
+        bind:this={fileInput}
+        type="file"
+        multiple
+        hidden
+        onchange={pickFiles}
+        data-testid="attach-input"
+      />
+      <button
+        type="button"
+        class="attach"
+        onclick={() => fileInput?.click()}
+        disabled={unavailable !== null}
+        aria-label="Attach a file or image"
+        data-testid="attach-button"
+      >
+        Attach
       </button>
       <span class="hint">⌘/Ctrl-S</span>
       <span class="state" data-testid="save-state">
@@ -1110,6 +1164,14 @@ import type { EditorCommands } from '../lib/toolbar'
 
   {#if refusal}
     <p class="conflict" data-testid="save-error">{refusal}</p>
+  {/if}
+
+  {#if uploads.length > 0}
+    <!-- KAY-228: polite status for screen readers; a sibling of the container like every notice. -->
+    <p class="uploading" role="status" data-testid="upload-status">
+      <progress aria-label="Uploading"></progress>
+      Uploading {uploads.join(', ')}…
+    </p>
   {/if}
 
   {#if attachmentError}
@@ -1257,6 +1319,7 @@ import type { EditorCommands } from '../lib/toolbar'
   }
 
   /* Outlined button for the secondary and destructive actions. */
+  .attach,
   .delete,
   .delete-cancel {
     border: 1px solid var(--outline);
@@ -1273,6 +1336,20 @@ import type { EditorCommands } from '../lib/toolbar'
   .delete:hover:not(:disabled) {
     border-color: var(--error);
     color: var(--error);
+  }
+
+  .uploading {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin: 0;
+    color: var(--on-surface-variant);
+    font-size: var(--type-body-medium-size);
+  }
+
+  .uploading progress {
+    width: 6rem;
+    accent-color: var(--primary);
   }
 
   .conflict {
@@ -1310,8 +1387,32 @@ import type { EditorCommands } from '../lib/toolbar'
 
   /* KAN-1818, compact: Save/Delete are touch targets. */
   @media (max-width: 599.98px) {
+    .pane {
+      gap: 0.75rem;
+      padding: 0.5rem 1rem 1rem;
+    }
+
     .bar button {
       min-height: 2.75rem;
+    }
+
+    /* KAY-209/KAY-188: the title and the path are fields a thumb must hit (they were 39px and 28px). */
+    .title-input,
+    .path-input {
+      min-height: 2.75rem;
+    }
+
+    .title-input {
+      font-size: var(--type-headline-small-size);
+    }
+
+    .meta {
+      align-items: center;
+      gap: 0.25rem 0.75rem;
+    }
+
+    .stamp {
+      display: none;
     }
 
     /* A keyboard shortcut hint means nothing on a phone, and the room matters with the keyboard up. */

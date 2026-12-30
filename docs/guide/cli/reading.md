@@ -41,6 +41,30 @@ Omit it to list everything. A present-but-blank term is refused with `400` (exit
 treated as "no search" — an empty string and an absent flag mean different things, and only one of
 them means "list everything".
 
+### Search operators
+
+The same grammar works in the CLI, the `search_notes` MCP tool and the web app's Search panel
+(Ctrl/Cmd+Shift+F). Operators combine freely.
+
+| Write | Means |
+|---|---|
+| `runbook deploy` | both words (stemmed: `runbooks` finds `runbook`) |
+| `"reading list"` | the exact phrase |
+| `-archived` | notes without the word |
+| `path:projects/kaya` | path contains the text, any case |
+| `title:plan` | title contains the text |
+| `-path:archive`, `-title:draft` | exclude by path or title |
+| `path:"meeting notes"` | quote a value that has spaces |
+
+```bash
+kaya note list --q 'deploy path:projects -archived'
+```
+
+A query of only `path:` or `title:` filters lists the matches newest first. There are no tags, so
+`tag:x` and `#x` are plain text, and so is any other `word:`; an unknown operator is searched
+literally, never refused. Search results show the matching lines (the API's `context` field; the
+CLI's default columns leave it out).
+
 ## One note in detail
 
 ```console
@@ -140,6 +164,9 @@ uses, so an exported note reads the same as it did in kaya.
 kaya note list                            # everything, newest first
 kaya note list --q "cursor pagination"     # search
 kaya note get NOTE-12                     # one note, complete unless truncated
+kaya note outline NOTE-12                 # its headings, with line numbers
+kaya note get NOTE-12 --section Goals     # one section only
+kaya note tree projects                   # one folder level: subfolders with counts, then notes
 kaya links NOTE-12                        # what it points at
 kaya backlinks NOTE-12                    # what points at it
 kaya export-all ./vault                   # everything, as files

@@ -114,6 +114,23 @@ WIKILINK_PATTERN = re.compile(
     re.ASCII | re.IGNORECASE,
 )
 
+_CARD_TARGET = re.compile(r"(?P<kind>KAN|EPIC)-(?P<number>\d+)", re.ASCII | re.IGNORECASE)
+
+
+def parse_card_target(text: str) -> str | None:
+    """A bare ``KAN-12`` / ``epic-3`` as the canonical ``target_ref`` stored on a ``note_link`` row,
+    or ``None`` if it is not a card or epic reference (KAY-217's ``/mentions``).
+
+    The same vocabulary and ASCII-digit rule as ``WIKILINK_PATTERN``, without the brackets, and the
+    same canonical spelling as ``WikilinkRef.canonical`` (leading zeros dropped), so a lookup key
+    equals what a save wrote.
+    """
+    matched = _CARD_TARGET.fullmatch(text)
+    if matched is None:
+        return None
+    return f"{matched.group('kind').upper()}-{int(matched.group('number'))}"
+
+
 # Any line that, once leading spaces/tabs are stripped, starts with three or more backticks. Both
 # the opening delimiter (which may carry an info string, e.g. "```python") and the closing one
 # (which may not) match this, which is all `_fenced_ranges` needs: it only cares where a fence

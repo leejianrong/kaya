@@ -37,6 +37,7 @@ should never have to guess which kind of identifier it was handed:
 ```bash
 kaya links NOTE-12                   # what NOTE-12 points at
 kaya backlinks NOTE-12                # what points at NOTE-12
+kaya mentions KAN-12                  # notes that cite a Pandan card or epic
 ```
 
 So do the two corpus verbs, for the same reason a directory positional isn't a note:
@@ -72,8 +73,9 @@ Run `kaya --help` for the full list, or `kaya <group> --help` for one group's ow
 
 | Group | Verbs | Covered in |
 | --- | --- | --- |
-| Notes | `note list/get/create/edit/move/delete/trash/restore/purge/export/import` | [Reading](reading.md), [Writing](writing.md) |
+| Notes | `note list/get/create/edit/move/tree/outline/append/history/diff/restore-version/delete/trash/restore/purge/export/import` | [Reading](reading.md), [Writing](writing.md) |
 | Links | `links`, `backlinks` | [Reading](reading.md) |
+| Attachments | `attach`, `attachments`, `attachment-get`, `attachment-delete` | [Writing](writing.md#attachments) |
 | Corpus | `export-all`, `import-all` | [Writing](writing.md) |
 | Configuration | `config set/show/path` | [Configuration](configure.md) |
 | Sign-in | `auth login/logout/check` | [Configuration](configure.md#setting-a-token) |

@@ -76,6 +76,20 @@ different requests.
     ([ADR 0008](https://github.com/leejianrong/kaya/blob/main/docs/adr/0008-note-identity.md): a
     note's identity is its ref, never its path).
 
+### One section at a time: `--section` and `note append`
+
+```bash
+kaya note outline NOTE-12                                   # the headings
+kaya note edit NOTE-12 --section Goals --body-file goals.md # replace one section, heading kept
+kaya note append NOTE-12 --section Goals --body "- ship it" # add to the end of a section
+kaya note append NOTE-12 --body "Addendum"                  # or to the end of the note
+```
+
+A section is a heading and everything under it up to the next heading of the same or a higher
+level. An unknown heading is exit 2 and lists the real ones; name a repeated heading as
+`Heading#2`. These read the note first and guard the write with what they read, so a concurrent
+edit is a `409`; pass `--if-updated-at` to guard against an earlier read instead.
+
 ### Formatting is a second pass: `note format`
 
 A write is stored exactly as sent; nothing formats a body implicitly. When the body you just saved
@@ -107,8 +121,16 @@ kaya note diff NOTE-12 2 5        # version 2 against version 5
 ```
 
 `note diff` is read-only and prints a unified diff plus the counts of lines added and removed. It has
-no endpoint of its own: the client reads the version list and diffs two bodies. Restoring a version
-is an ordinary `note edit` with that version's body, so it is attributed to whoever restored it.
+no endpoint of its own: the client reads the version list and diffs two bodies.
+
+```bash
+kaya note restore-version NOTE-12 2     # put version 2's body back
+```
+
+`note restore-version` is an ordinary body write of that version's text, so history stays
+append-only: the restore is a new version, attributed to whoever restored it, and can itself be
+undone. Title and path are not versioned and stay as they are. It takes `--if-updated-at` like
+`note edit`.
 
 ### Optimistic concurrency: `--if-updated-at`
 
@@ -210,9 +232,33 @@ kaya export-all ./vault      # every note you own, one file per note
 kaya import-all ./vault      # every *.md file under the directory, recursively
 ```
 
+Attachments travel with the vault. For every note whose body links to an attachment, `export-all`
+writes the files to `_attachments/<ref>/<id>-<filename>` next to the notes, and leaves the body
+exactly as stored, so its links still name `/api/v1/notes/<ref>/attachments/<id>`. (Obsidian will
+not draw those images; the files are there so nothing is lost.) `import-all` skips that folder when
+looking for notes, uploads each file to the note it creates, and rewrites the body's links to the
+new note ref and attachment id. A file the server refuses is counted in `attachments_failed` and its
+link is left alone. A single `note import` does not read the folder.
+
 `import-all` walks files in any order — `[[Title]]` links are resolved against the whole batch as
 it's created, so a link named before its target has been walked is simply unresolved until the
 target arrives, the same reconciliation an ordinary edit already gets.
+
+## Attachments
+
+`attach` uploads a file to a note and prints the markdown that references it. It never edits the
+body; put the reference there yourself:
+
+```bash
+kaya attach NOTE-12 ./diagram.png        # the `markdown` column is ![diagram.png](/api/v1/notes/...)
+kaya note append NOTE-12 "![diagram.png](/api/v1/notes/NOTE-12/attachments/7)"
+kaya attachments NOTE-12                 # id, filename, type, size, markdown
+kaya attachment-get NOTE-12 7 --out ./diagram.png
+kaya attachment-delete NOTE-12 7         # the file, not the links to it; no prompt
+```
+
+Images, PDF, ZIP, JSON, text, Markdown and CSV are accepted up to the server's size cap, and you
+need write access to the note. There are no attachment tools over MCP yet.
 
 ## Recap
 

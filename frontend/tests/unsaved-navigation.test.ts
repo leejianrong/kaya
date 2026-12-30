@@ -60,7 +60,7 @@ const realFetch = globalThis.fetch
 function stubNetwork(): void {
   globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input)
-    if (url === '/api/v1/notes') {
+    if (url === '/api/v1/notes?workspace_id=personal') {
       return json({ notes: [NOTE, OTHER, LINKING] })
     }
     if (url === `/api/v1/notes/${NOTE.ref}`) {

@@ -54,7 +54,7 @@ function stubNetwork(afterCreate: Note[], before: Note[] = [EXISTING]): void {
   globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     const method = init?.method ?? 'GET'
-    if (url === '/api/v1/notes' && method === 'GET') {
+    if (url === '/api/v1/notes?workspace_id=personal' && method === 'GET') {
       return json({ notes: posted === null ? before : afterCreate })
     }
     if (url === '/api/v1/notes' && method === 'POST') {
@@ -184,7 +184,7 @@ describe('creating a note from the browser (KAY-166)', () => {
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
       const method = init?.method ?? 'GET'
-      if (url === '/api/v1/notes' && method === 'GET') {
+      if (url === '/api/v1/notes?workspace_id=personal' && method === 'GET') {
         return json({ notes: [EXISTING] })
       }
       if (url === '/api/v1/notes' && method === 'POST') {

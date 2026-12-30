@@ -29,6 +29,7 @@ from app.api import (
     pandan_link_router,
     preferences_router,
     tokens_router,
+    workspaces_router,
 )
 from app.api import router as api_router
 from app.boot_guard import credential_problems
@@ -199,6 +200,9 @@ app.include_router(pandan_link_router)
 
 # KAN-1815: `/api/v1/preferences` — per-account settings. No other route matches `/preferences`.
 app.include_router(preferences_router)
+
+# KAY-175: `/api/v1/workspaces` — workspace CRUD and membership (ADR 0017).
+app.include_router(workspaces_router)
 
 # ADR 0014 (KAN-1744): RFC 7591 DCR (`/auth/register`) and the authorization_code+PKCE grant
 # (`/auth/authorize*`) — the browser-redirect flow a hosted MCP client completes, sharing

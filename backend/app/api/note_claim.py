@@ -71,7 +71,7 @@ from sqlalchemy.orm import Session
 
 from app.api.refs import invalid_note_ref, parse_note_ref
 from app.api.schemas import NoteCreate, NoteRead
-from app.auth import Principal, error_body, get_principal
+from app.auth import Principal, error_body, get_principal, require_personal_space
 from app.db import get_session
 from app.models import NOTE_REF_SEQUENCE_NAME, Note
 from app.note_links import reconcile_note_links, resolve_pending_note_links
@@ -147,6 +147,7 @@ def claim_note(
     of a ``ref`` field, as the ordinary ``POST /api/v1/notes``. Title, body and path arrive exactly
     as they do there; only the ref's *origin* differs, and it differs by living in the URL.
     """
+    require_personal_space(principal)  # this route only ever creates a personal note
     parsed = parse_note_ref(ref)
     if not parsed.prefixed:
         raise invalid_note_ref(ref)

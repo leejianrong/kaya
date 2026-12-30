@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte'
+  import { tick, untrack } from 'svelte'
 
   import DeviceApproval from './components/DeviceApproval.svelte'
   import EditorPane from './components/EditorPane.svelte'
@@ -16,12 +16,24 @@
   import RightRail from './components/RightRail.svelte'
   import Sidebar from './components/Sidebar.svelte'
   import Settings from './components/Settings.svelte'
+  import SettingsLayout from './components/SettingsLayout.svelte'
   import TrashView from './components/TrashView.svelte'
   import Tokens from './components/Tokens.svelte'
+  import WorkspaceSwitcher from './components/WorkspaceSwitcher.svelte'
+  import MoveNoteDialog from './components/MoveNoteDialog.svelte'
+  import Workspaces from './components/Workspaces.svelte'
   import { ApiError } from './lib/api'
   import { clearToken, credentialState } from './lib/auth'
   import { fetchCurrentUser } from './lib/identity'
-  import { createNote, getNote, listBacklinks, listNotes, moveFolder, updateNote } from './lib/notes'
+  import {
+    createNote,
+    getNote,
+    listBacklinks,
+    listNotes,
+    moveFolder,
+    moveNoteToContainer,
+    updateNote,
+  } from './lib/notes'
   import { folderOf, newNoteDraft } from './lib/newNote'
   import { type Outcome, movePath, pathSegments, renameFolderPrefix } from './lib/tree'
   import { readFullWidthReading, readingMeasure, watchFullWidthReading } from './lib/preferences'
@@ -37,6 +49,7 @@
   } from './lib/router'
   import {
     modeAvailable,
+    noteColumnWidth,
     readStoredMode,
     resolveMode,
     writeStoredMode,
@@ -64,7 +77,28 @@
 import { type EditorCommands, toolbarShown } from './lib/toolbar'
 import { watchViewport } from './lib/viewport'
   import type { Note } from './lib/types'
+  import {
+    type Container,
+    type Workspace,
+    canWrite,
+    containerName,
+    moveFailure,
+    moveTargets,
+    listWorkspaces,
+    readStoredContainer,
+    resolveContainer,
+    roleIn,
+    writeStoredContainer,
+  } from './lib/workspaces'
   import { currentWindowClass, watchWindowClass, type WindowClass } from './lib/windowClass'
+  import { desktopChrome } from './lib/desktopChrome'
+  import { isSearchShortcut } from './lib/search'
+  import PaneHeader from './components/PaneHeader.svelte'
+  import SearchPanel from './components/SearchPanel.svelte'
+  import SidebarChrome from './components/SidebarChrome.svelte'
+  import DrawerFooter from './components/DrawerFooter.svelte'
+  import { drawerOpenOnRoute, swipeClosesDrawer } from './lib/drawer'
+  import StatusBar from './components/StatusBar.svelte'
 
   /**
    * The shell: three regions, the route, and the two reads the regions need. Nothing else.
@@ -86,8 +120,8 @@ import { watchViewport } from './lib/viewport'
    *
    * KAN-1818 made the shell responsive. Which regions render is `lib/shell.ts`'s pure
    * `shellRegions(windowClass, route, authed)`; the grid that places them is this file's CSS, keyed
-   * to the same breakpoints (`lib/windowClass.ts`). Compact (<600px) shows the note list and the
-   * note as separate screens under a bottom navigation bar; the header lost its Tokens and pandan
+   * to the same breakpoints (`lib/windowClass.ts`). Compact (<600px) shows the note with the list
+   * as a drawer over it (KAY-209, `lib/drawer.ts`), no bottom bar; the header lost its Tokens and pandan
    * links, which live under Settings now.
    *
    * KAN-568 added the **fourth** region, and it is a deliberate exception to the sentence above
@@ -120,8 +154,28 @@ import { watchViewport } from './lib/viewport'
    */
 
   let route: Route = $state(currentRoute())
+  /**
+   * The notes of the one container in force (KAY-175, ADR 0017), as the server filtered them
+   * (`workspace_id=`). Writes patch this array; everything that draws or reasons about "the tree"
+   * reads it.
+   */
   let notes: Note[] = $state([])
+  /** The caller's workspaces (with their role in each), and the container whose notes are shown:
+   *  `null` is the personal space. Remembered across visits (`lib/workspaces.ts`). */
+  let workspaces: Workspace[] = $state([])
+  /** Whether the first read of `workspaces` has settled (either way). */
+  let workspacesLoaded = $state(false)
+  let container: Container = $state(readStoredContainer())
+  /** The caller's role in the container, hence whether the list offers create, move and rename. */
+  const containerRole = $derived(roleIn(workspaces, container))
+  const containerWritable = $derived(canWrite(containerRole))
   let note: Note | null = $state(null)
+  const workspaceOf = (found: Note | null): Container => found?.workspace_id ?? null
+  /** READ on the open note: it is in a workspace where the caller is a viewer. */
+  const noteReadonly = $derived(!canWrite(roleIn(workspaces, workspaceOf(note))))
+  const noteWorkspaceName = $derived(
+    workspaceOf(note) === null ? null : containerName(workspaces, workspaceOf(note)),
+  )
   let listing = $state(true)
   let failure: string | null = $state(null)
 
@@ -238,8 +292,8 @@ import { watchViewport } from './lib/viewport'
       const hasNotes = notes.some((found) => renameFolderPrefix(found.path, from, to) !== null)
       let moved = 0
       if (hasNotes) {
-        moved = (await moveFolder(from, to)).moved
-        notes = await listNotes({})
+        moved = (await moveFolder(from, to, {}, container)).moved
+        notes = await listNotes({ workspace: container })
         if (note !== null) {
           const fresh = notes.find((found) => found.ref === note?.ref)
           if (fresh !== undefined) {
@@ -295,7 +349,7 @@ import { watchViewport } from './lib/viewport'
       const draft = newNoteDraft(notes, folder ?? contextFolder)
       let created: Note
       try {
-        created = await createNote(draft)
+        created = await createNote(container === null ? draft : { ...draft, workspace_id: container })
       } catch (error) {
         editorDirty = wasDirty // nothing was created; the unsaved edits are still here to protect
         throw error
@@ -305,7 +359,7 @@ import { watchViewport } from './lib/viewport'
       notes = [created, ...notes.filter((found) => found.ref !== created.ref)]
       query = ''
       navigate(routeHref({ name: 'note', ref: created.ref }))
-      notes = await listNotes({})
+      notes = await listNotes({ workspace: container })
     } catch (error) {
       absorb(error)
     } finally {
@@ -329,7 +383,7 @@ import { watchViewport } from './lib/viewport'
   async function trashRestored(ref: string): Promise<void> {
     navigate(routeHref({ name: 'note', ref }))
     try {
-      notes = await listNotes({})
+      notes = await listNotes({ workspace: container })
     } catch (error) {
       absorb(error)
     }
@@ -565,6 +619,8 @@ import { watchViewport } from './lib/viewport'
 
   const regions = $derived(shellRegions(windowClass, route, authed))
   const compact = $derived(windowClass === 'compact')
+  /** KAY-197: the expanded layout with no topbar or nav column (see `lib/desktopChrome.ts`). */
+  const desktop = $derived(desktopChrome(windowClass, route, authed))
 
   /** The open note's ref, or `null` — a derived so the effect below re-runs on a *different* note,
    *  never on a re-assignment of the same route. */
@@ -583,58 +639,6 @@ import { watchViewport } from './lib/viewport'
     mode = resolveMode({ windowClass: current, stored: readStoredMode(current), justCreated: fresh })
   })
 
-  /** What is actually on screen: `mode`, except that Split cannot outlive the width that offers it,
-   *  and a route with no note (the empty `/`) is the editor's "pick a note" notice alone. */
-  const shownMode: NoteMode = $derived(
-    route.name !== 'note' ? 'edit' : modeAvailable(mode, windowClass) ? mode : 'edit',
-  )
-
-  /**
-   * KAN-1826: the mobile formatting toolbar. `editorCommands` and `editorFocused` come up out of
-   * `EditorPane` through two callbacks, so this file never touches the editor itself; the toolbar
-   * goes back down the same way, as an interface. It shows while a note is being edited with focus
-   * in the editor on a compact or medium window (`toolbarShown`), which is when a soft keyboard is
-   * up. `keyboardInset` is only watched while it shows.
-   */
-  let editorCommands: EditorCommands | null = $state(null)
-  let editorFocused = $state(false)
-  let keyboardInset = $state(0)
-
-  const toolbarOn = $derived(
-    toolbarShown({
-      windowClass,
-      mode: shownMode,
-      focused: editorFocused,
-      inNote: route.name === 'note',
-    }),
-  )
-
-  // A hidden editor (Read) keeps a stale "focused" in Chrome, which fires no blur for it.
-  $effect(() => {
-    if (shownMode !== 'edit') {
-      editorFocused = false
-    }
-  })
-
-  $effect(() => {
-    if (!toolbarOn) {
-      keyboardInset = 0
-      return
-    }
-    return watchViewport((inset) => (keyboardInset = inset))
-  })
-
-  // The keyboard coming up or the toolbar appearing moves the editor's bottom edge. CodeMirror does
-  // not re-reveal the caret on a resize, so ask once the layout has settled.
-  $effect(() => {
-    if (!toolbarOn) {
-      return
-    }
-    void keyboardInset
-    const frame = requestAnimationFrame(() => editorCommands?.revealCaret())
-    return () => cancelAnimationFrame(frame)
-  })
-
   /**
    * KAN-1827: the backlinks/history surface. `regions.supporting` (`lib/shell.ts`) says which kind
    * this window class gets; this file owns the open/closed state and nothing else.
@@ -649,6 +653,51 @@ import { watchViewport } from './lib/viewport'
    */
   const supporting = $derived(regions.supporting)
   let sheetOpen = $state(false)
+
+  /**
+   * KAY-209: the phone's left drawer (`lib/drawer.ts`). The list stays mounted (so a search, the
+   * expanded folders and the scroll position survive closing it); closed, it is off-screen and
+   * `inert`. Open while the drawer is up, the note, the phone bar and everything else behind the
+   * scrim are `inert` too, which is the focus trap.
+   */
+  let drawerOpen = $derived(drawerOpenOnRoute(route))
+  let drawerToggle: HTMLElement | null = $state(null)
+  let drawerEl: HTMLElement | null = $state(null)
+  let swipe: { x: number; y: number } | null = null
+
+  function openDrawer(): void {
+    drawerOpen = true
+    // After the flush: the drawer is `inert` until the DOM has caught up with the state.
+    void tick().then(() => drawerEl?.focus())
+  }
+
+  function closeDrawer(): void {
+    if (!drawerOpen) {
+      return
+    }
+    drawerOpen = false
+    if (drawerEl?.contains(document.activeElement) || document.activeElement === document.body) {
+      void tick().then(() => drawerToggle?.focus())
+    }
+  }
+
+  /** A tap on a link inside the drawer is a navigation: the drawer is done even if the route is the same. */
+  function drawerClicked(event: MouseEvent): void {
+    if ((event.target as Element | null)?.closest?.('a[href]')) {
+      closeDrawer()
+    }
+  }
+
+  function swipeStart(event: PointerEvent): void {
+    swipe = event.pointerType === 'touch' ? { x: event.clientX, y: event.clientY } : null
+  }
+
+  function swipeEnd(event: PointerEvent): void {
+    if (swipe !== null && swipeClosesDrawer(event.clientX - swipe.x, event.clientY - swipe.y)) {
+      closeDrawer()
+    }
+    swipe = null
+  }
   let paneOpen = $derived(
     resolvePaneOpen(supporting, readStoredPaneOpen(untrack(() => windowClass))),
   )
@@ -701,7 +750,7 @@ import { watchViewport } from './lib/viewport'
 
   const resizable = $derived(authed && panelsResizable(windowClass))
   const listShown = $derived(regions.list && resizable)
-  const leftOpen = $derived(!listShown || panelPrefs.leftOpen)
+  const leftOpen = $derived(compact ? drawerOpen : !listShown || panelPrefs.leftOpen)
   const besideRail = $derived(railed && supportingResizable(supporting))
   const rightPref = $derived(clampWidth(panelPrefs.right ?? RIGHT_WIDTH.default, RIGHT_WIDTH))
   const leftWidth = $derived(
@@ -717,6 +766,67 @@ import { watchViewport } from './lib/viewport'
   )
   const leftLimit = $derived(leftMax(viewportWidth, windowClass, besideRail ? rightPref : 0))
   const rightLimit = $derived(rightMax(viewportWidth, windowClass, leftOpen ? leftWidth : 0))
+
+  /** The note column's width, for Split's room check (KAY-179). Only the desktop layouts share the row. */
+  const noteWidth = $derived(
+    noteColumnWidth(
+      viewportWidth,
+      listShown && leftOpen ? leftWidth : 0,
+      besideRail ? rightWidth : 0,
+    ),
+  )
+
+  /** What is actually on screen: `mode`, except that Split cannot outlive the room that offers it,
+   *  and a route with no note (the empty `/`) is the editor's "pick a note" notice alone. */
+  const shownMode: NoteMode = $derived(
+    route.name !== 'note' ? 'edit' : modeAvailable(mode, windowClass, noteWidth) ? mode : 'edit',
+  )
+
+  /**
+   * KAN-1826: the mobile formatting toolbar. `editorCommands` and `editorFocused` come up out of
+   * `EditorPane` through two callbacks, so this file never touches the editor itself; the toolbar
+   * goes back down the same way, as an interface. It shows while a note is being edited with focus
+   * in the editor on a compact or medium window (`toolbarShown`), which is when a soft keyboard is
+   * up. `keyboardInset` is only watched while it shows.
+   */
+  let editorCommands: EditorCommands | null = $state(null)
+  let editorFocused = $state(false)
+  let keyboardInset = $state(0)
+
+  const toolbarOn = $derived(
+    toolbarShown({
+      windowClass,
+      mode: shownMode,
+      focused: editorFocused,
+      inNote: route.name === 'note',
+    }),
+  )
+
+  // A hidden editor (Read) keeps a stale "focused" in Chrome, which fires no blur for it.
+  $effect(() => {
+    if (shownMode !== 'edit') {
+      editorFocused = false
+    }
+  })
+
+  $effect(() => {
+    if (!toolbarOn) {
+      keyboardInset = 0
+      return
+    }
+    return watchViewport((inset) => (keyboardInset = inset))
+  })
+
+  // The keyboard coming up or the toolbar appearing moves the editor's bottom edge. CodeMirror does
+  // not re-reveal the caret on a resize, so ask once the layout has settled.
+  $effect(() => {
+    if (!toolbarOn) {
+      return
+    }
+    void keyboardInset
+    const frame = requestAnimationFrame(() => editorCommands?.revealCaret())
+    return () => cancelAnimationFrame(frame)
+  })
 
   let shellEl: HTMLElement | null = $state(null)
   let collapsingTimer: ReturnType<typeof setTimeout> | undefined
@@ -740,7 +850,43 @@ import { watchViewport } from './lib/viewport'
     commitPanels({ leftOpen: !panelPrefs.leftOpen })
   }
 
+  /**
+   * KAY-205: which panel the desktop left sidebar shows. `search` is a mode of the sidebar and not
+   * a route, so a search stays put while notes open beside it.
+   */
+  let leftPanel: 'files' | 'search' = $state('files')
+  let searchPanel: { focus: () => void } | undefined = $state()
+
+  /** Ctrl/Cmd+Shift+F, or the switcher's button: show the Search panel and put the caret in it. */
+  function openSearch(): void {
+    if (compact) {
+      leftPanel = 'search'
+      openDrawer()
+      return
+    }
+    if (!desktop) {
+      document.querySelector<HTMLInputElement>('[data-testid="search-input"]')?.focus()
+      return
+    }
+    if (!panelPrefs.leftOpen) {
+      toggleList()
+    }
+    if (leftPanel === 'search') {
+      searchPanel?.focus()
+    }
+    leftPanel = 'search'
+  }
+
   function onShortcut(event: KeyboardEvent): void {
+    if (compact && drawerOpen && event.key === 'Escape' && !event.defaultPrevented) {
+      closeDrawer()
+      return
+    }
+    if (listShown && isSearchShortcut(event) && !event.defaultPrevented) {
+      event.preventDefault()
+      openSearch()
+      return
+    }
     if (
       listShown &&
       (event.ctrlKey || event.metaKey) &&
@@ -798,8 +944,11 @@ import { watchViewport } from './lib/viewport'
   $effect(() => onNavigate((next) => (route = next)))
 
   $effect(() => {
-    if (!authed) {
-      listing = false
+    // The list waits for the workspace lookup: a remembered container the caller has left would be
+    // a `404 workspace_not_found`, and the lookup is what falls back to personal. It re-runs when
+    // the container changes, so each switch asks the server for that container alone.
+    if (!authed || !workspacesLoaded) {
+      listing = authed
       return
     }
     listing = true
@@ -809,12 +958,149 @@ import { watchViewport } from './lib/viewport'
     // has been cleared must send no `q`, never `q=`), so clearing the box is indistinguishable on
     // the wire from a `note list` that never searched.
     const term = query.trim()
-    listNotes({ q: term === '' ? undefined : term, signal: abort.signal })
+    listNotes({ q: term === '' ? undefined : term, workspace: container, signal: abort.signal })
       .then((found) => (notes = found))
       .catch(absorb)
       .finally(() => (listing = false))
     return () => abort.abort()
   })
+
+  /**
+   * KAY-175: the workspaces the caller belongs to. Re-read when this shell becomes authed and
+   * whenever the member screen changes one. A remembered container the caller no longer belongs to
+   * (left, deleted, or another account's) falls back to personal rather than showing an empty list.
+   */
+  async function loadWorkspaces(): Promise<void> {
+    try {
+      workspaces = await listWorkspaces()
+      const resolved = resolveContainer(untrack(() => container), workspaces)
+      if (resolved !== untrack(() => container)) {
+        setContainer(resolved)
+      }
+    } catch (error) {
+      // Only a `401` matters. Anything else leaves the personal space working on its own, which is
+      // better than a failed side lookup becoming the open note's error line.
+      if (error instanceof ApiError && error.isUnauthenticated) {
+        discard(error.message)
+      } else if (untrack(() => container) !== null) {
+        // Membership could not be checked, so the remembered workspace cannot be trusted either.
+        setContainer(null)
+      }
+    } finally {
+      workspacesLoaded = true
+    }
+  }
+
+  $effect(() => {
+    if (authed) {
+      void loadWorkspaces()
+    }
+  })
+
+  /** Make `next` the container in force: remembered, and what was typed or placed for the old one
+   *  (a search, the current folder, empty-folder placeholders) is dropped. */
+  function setContainer(next: Container): void {
+    container = next
+    writeStoredContainer(next)
+    notes = []
+    query = ''
+    contextFolder = ''
+    placeholders = []
+  }
+
+  /** `WorkspaceSwitcher`'s choice. `false` when the unsaved-changes question was answered "stay". */
+  function switchContainer(next: Container): boolean {
+    if (next === container) {
+      return true
+    }
+    if (!confirmNavigation()) {
+      return false
+    }
+    editorDirty = false
+    setContainer(next)
+    if (route.name === 'note') {
+      navigate('/')
+    }
+    return true
+  }
+
+  /** A note opened by a link or a reload may live in the other container: show that one. */
+  $effect(() => {
+    const opened = note
+    const known = workspaces
+    if (opened === null) {
+      return
+    }
+    const target = opened.workspace_id
+    if (
+      target !== untrack(() => container) &&
+      (target === null || known.some((workspace) => workspace.id === target))
+    ) {
+      setContainer(target)
+    }
+  })
+
+  // ---- moving a note to another container (ADR 0017 amendment) -------------------------------------
+
+  /** The note whose "Move to workspace…" dialog is open. */
+  let moving: Note | null = $state(null)
+  /** A line for a screen reader and the eye once a move has landed; clears itself. */
+  let notice: string | null = $state(null)
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined
+
+  const moveOptions = $derived(moving === null ? [] : moveTargets(workspaces, workspaceOf(moving)))
+  /** Whether the list's rows (all in `container`) and the open note offer the move at all. */
+  const listCanMove = $derived(moveTargets(workspaces, container).length > 0)
+  const noteCanMove = $derived(
+    route.name === 'note' && note !== null && moveTargets(workspaces, workspaceOf(note)).length > 0,
+  )
+
+  function say(message: string): void {
+    notice = message
+    clearTimeout(noticeTimer)
+    noticeTimer = setTimeout(() => (notice = null), 6000)
+  }
+
+  /** `Confirm move`: resolves to the refusal to show in the dialog, or `null` when it is done. */
+  async function confirmMove(to: Container): Promise<string | null> {
+    const target = moving
+    if (target === null) {
+      return null
+    }
+    const from = containerName(workspaces, workspaceOf(target))
+    const toName = containerName(workspaces, to)
+    const open = note?.ref === target.ref
+    if (open && !confirmNavigation()) {
+      return 'Your unsaved changes are still in the editor. Save or discard them first.'
+    }
+    try {
+      const stored = await moveNoteToContainer(target.ref, to)
+      editorDirty = false
+      moving = null
+      // It left the container the list shows. An open note is followed: its new container is
+      // switched to by the effect that watches `note`, so the person sees where it went.
+      notes = notes.filter((found) => found.ref !== stored.ref)
+      if (open) {
+        note = stored
+      }
+      say(`Moved "${stored.title}" to ${toName}.`)
+      return null
+    } catch (error) {
+      if (error instanceof ApiError && error.isUnauthenticated) {
+        discard(error.message)
+        return null
+      }
+      return moveFailure(error, from, toName)
+    }
+  }
+
+  /** `Workspaces`' report that a workspace was created, renamed or deleted. */
+  async function workspacesChanged(deleted?: number): Promise<void> {
+    if (deleted !== undefined && deleted === container) {
+      setContainer(null)
+    }
+    await loadWorkspaces()
+  }
 
   $effect(() => {
     // Reads `route` so it re-runs on navigation, and nothing else — the list above must not refetch
@@ -883,6 +1169,8 @@ import { watchViewport } from './lib/viewport'
   function discard(reason: string | null): void {
     clearToken()
     notes = []
+    workspaces = []
+    workspacesLoaded = false
     note = null
     failure = null
     query = ''
@@ -911,9 +1199,9 @@ import { watchViewport } from './lib/viewport'
 <div
   class="shell"
   class:unauthenticated={!authed}
-  class:tokens-or-device={authed && (route.name === 'tokens' || route.name === 'device')}
   class:railed
   class:compact
+  class:desktop
   class:animate-columns={animateColumns}
   bind:this={shellEl}
   style:--left-col="{leftOpen ? leftWidth : 0}px"
@@ -921,6 +1209,49 @@ import { watchViewport } from './lib/viewport'
   class:toolbar-open={toolbarOn}
   data-window-class={windowClass}
 >
+  {#if compact && authed && regions.list}
+    <!-- KAY-209: the phone bar. Round buttons float over the page (the reference's note view has no
+         bar): the sidebar toggle at the left, and on a note the Read | Edit switch and the Links
+         button. The drawer, the sheet and the keyboard toolbar are the only other chrome. -->
+    <header class="phonebar" inert={drawerOpen} data-testid="phone-bar">
+      <button
+        type="button"
+        class="round"
+        bind:this={drawerToggle}
+        aria-expanded={drawerOpen}
+        aria-controls="list-panel"
+        onclick={openDrawer}
+        aria-label="Open sidebar"
+        title="Open sidebar"
+        data-testid="open-drawer"
+      >
+        <NavIcon name="left-open" size={22} />
+      </button>
+      {#if route.name === 'note'}
+        <div class="phone-mode">
+          <ModeSwitch mode={shownMode} {windowClass} onchange={chooseMode} />
+        </div>
+      {/if}
+      {#if supporting.kind !== 'none'}
+        <button
+          type="button"
+          class="round details-toggle"
+          class:on={sheetOpen}
+          aria-expanded={sheetOpen}
+          aria-haspopup="dialog"
+          onclick={toggleSupporting}
+          aria-label="Links and history"
+          title="Links and history"
+          data-testid="toggle-details"
+        >
+          <NavIcon name={sheetOpen ? 'panel-open' : 'panel'} size={22} />
+          {#if backlinkCount !== null && backlinkCount > 0}
+            <span class="badge" data-testid="toggle-details-count">{backlinkCount > 99 ? '99+' : backlinkCount}</span>
+          {/if}
+        </button>
+      {/if}
+    </header>
+  {:else if !desktop}
   <header class="topbar">
     {#if listShown}
       <!-- KAY-165: collapses the note list to zero width. Ctrl/Cmd+B does the same. -->
@@ -938,24 +1269,10 @@ import { watchViewport } from './lib/viewport'
         <NavIcon name={leftOpen ? 'left-close' : 'left-open'} />
       </button>
     {/if}
-    {#if compact && authed && route.name === 'note'}
-      <!-- KAN-1818: real navigation (a link to `/`), so the browser's and the OS's back button and
-           this arrow agree. -->
-      <a
-        class="back"
-        href="/"
-        aria-label="Back to notes"
-        onclick={(event) => interceptClick(event, '/')}
-        data-testid="back-to-list"
-      >
-        <span aria-hidden="true">&larr;</span> Notes
-      </a>
-    {:else}
-      <a class="brand" href="/" onclick={(event) => interceptClick(event, '/')}>
-        <Logo size={26} />
-        <span>kaya</span>
-      </a>
-    {/if}
+    <a class="brand" href="/" onclick={(event) => interceptClick(event, '/')}>
+      <Logo size={26} />
+      <span>kaya</span>
+    </a>
     <span class="tagline">markdown for humans and agents</span>
     {#if supporting.kind !== 'none'}
       <!-- KAN-1827: one button, two surfaces. A sheet is a dialog the button opens; a pane is a
@@ -978,12 +1295,13 @@ import { watchViewport } from './lib/viewport'
       </button>
     {/if}
   </header>
+  {/if}
 
-  {#if regions.nav}
+  {#if regions.nav && !desktop}
     <NavColumn {route} />
   {/if}
 
-  {#if route.name === 'tokens'}
+  {#if route.name === 'tokens' && !authed}
     <main>
       <Tokens onaccept={accept} />
     </main>
@@ -995,7 +1313,36 @@ import { watchViewport } from './lib/viewport'
     {#if regions.list}
       <!-- KAY-165: the wrapper is what collapses (and goes `inert`, so a zero-width list is not
            tabbable); the sidebar inside keeps its own layout. -->
-      <div class="list-panel" id="list-panel" inert={!leftOpen}>
+      <div
+        class="list-panel"
+        class:open={compact && drawerOpen}
+        id="list-panel"
+        inert={!leftOpen}
+        bind:this={drawerEl}
+        tabindex={compact ? -1 : undefined}
+        role={compact && drawerOpen ? 'dialog' : undefined}
+        aria-modal={compact && drawerOpen ? 'true' : undefined}
+        aria-label={compact && drawerOpen ? 'Sidebar' : undefined}
+        onclick={compact ? drawerClicked : undefined}
+        onpointerdown={compact ? swipeStart : undefined}
+        onpointerup={compact ? swipeEnd : undefined}
+        onpointercancel={compact ? () => (swipe = null) : undefined}
+        data-testid="list-panel"
+      >
+        {#if desktop}
+          <SidebarChrome
+            part="top"
+            {route}
+            ontoggle={toggleList}
+            searchOpen={leftPanel === 'search'}
+            onsearch={() => (leftPanel === 'search' ? (leftPanel = 'files') : openSearch())}
+            onleavesearch={() => (leftPanel = 'files')}
+          />
+        {/if}
+        <WorkspaceSwitcher {workspaces} {container} onswitch={switchContainer} />
+        {#if (desktop || compact) && leftPanel === 'search'}
+          <SearchPanel bind:this={searchPanel} {route} {container} onunauthenticated={discard} />
+        {:else}
         <Sidebar
           {notes}
           {route}
@@ -1003,15 +1350,26 @@ import { watchViewport } from './lib/viewport'
           {query}
           {placeholders}
           {contextFolder}
+          canWrite={containerWritable}
           onsearch={search}
           oncreate={(folder) => createAndOpen(folder)}
           onfolder={folderClicked}
           onmove={moveNoteTo}
           onrenamenote={renameNoteTitle}
           onrenamefolder={renameFolderTo}
+          onmovetoworkspace={listCanMove ? (target) => (moving = target) : undefined}
           onnewfolder={addPlaceholder}
         />
+        {/if}
+        {#if desktop}
+          <SidebarChrome part="footer" {route} />
+        {:else if compact}
+          <DrawerFooter {route} panel={leftPanel} onpanel={(next) => (leftPanel = next)} />
+        {/if}
       </div>
+      {#if compact && drawerOpen}
+        <div class="drawer-scrim" role="presentation" onclick={closeDrawer} data-testid="drawer-scrim"></div>
+      {/if}
       {#if listShown && leftOpen}
         <Resizer
           side="left"
@@ -1027,7 +1385,26 @@ import { watchViewport } from './lib/viewport'
       {/if}
     {/if}
     {#if regions.main}
-      <main>
+      <main inert={compact && drawerOpen}>
+        {#if desktop}
+          <PaneHeader
+            {route}
+            {note}
+            {windowClass}
+            {noteWidth}
+            mode={shownMode}
+            {leftOpen}
+            {paneOpen}
+            {backlinkCount}
+            canCreate={containerWritable}
+            onmovetoworkspace={noteCanMove ? () => (moving = note) : undefined}
+            onmode={chooseMode}
+            ontoggleleft={toggleList}
+            ontogglepane={toggleSupporting}
+            oncreate={() => createAndOpen()}
+          />
+        {/if}
+        <div class="main-body">
         {#if route.name === 'unknown'}
           <p class="notice">
             Nothing lives at <code>{route.path}</code>. Pick a note from the list.
@@ -1035,20 +1412,30 @@ import { watchViewport } from './lib/viewport'
         {:else if route.name === 'graph'}
           <!-- KAN-1050: read-only, so it takes no note-lifecycle callbacks — `onexpired` is the one
                failure it cannot absorb itself, for the same reason `BacklinksPanel`'s cannot. -->
-          <GraphView onexpired={discard} />
+          <GraphView {container} onexpired={discard} />
         {:else if route.name === 'trash'}
           <!-- KAY-139: reads and writes the trash only; a restore is reported through `onrestored`. -->
-          <TrashView onrestored={trashRestored} onexpired={discard} />
+          <TrashView {container} onrestored={trashRestored} onexpired={discard} />
+        {:else if route.name === 'workspaces'}
+          <!-- KAY-175: members and roles. Reports changes so the switcher and list follow. -->
+          <SettingsLayout {route} {windowClass}>
+            <Workspaces {workspaces} onchange={workspacesChanged} onexpired={discard} />
+          </SettingsLayout>
         {:else if route.name === 'settings'}
           <!-- KAN-1815: reads and writes one resource (`/api/v1/preferences`), no note-lifecycle
                callbacks, for the same reason `PandanConnect` below has none. -->
-          <Settings />
+          <SettingsLayout {route} {windowClass}>
+            <Settings section={route.section} />
+          </SettingsLayout>
+        {:else if route.name === 'tokens'}
+          <!-- KAY-188: inside the same frame as every other Settings page, at every width. -->
+          <SettingsLayout {route} {windowClass}><Tokens onaccept={accept} /></SettingsLayout>
         {:else if route.name === 'pandan'}
           <!-- ADR 0012's amendment (KAN-1741): connecting a pandan account has no note-lifecycle
                callbacks of its own either, for the same reason `GraphView` above has none — it
                reads and writes exactly one resource (`/api/v1/pandan-link`) that no other region
                touches. -->
-          <PandanConnect />
+          <SettingsLayout {route} {windowClass}><PandanConnect /></SettingsLayout>
         {:else}
           <!--
             The editor and its preview, side by side. `EditorPane` is **outside** the `{#if}` below on
@@ -1059,10 +1446,10 @@ import { watchViewport } from './lib/viewport'
             `note.body`.
           -->
           <div class="note-screen" style:--kb-inset="{keyboardInset}px">
-            {#if route.name === 'note'}
-              <!-- KAN-1819: above the note, not in the header — it is about this note, and on a
-                   phone the header has no room. A sibling of `.split`, so it can never be the
-                   thing that remounts the editor. -->
+            {#if route.name === 'note' && !desktop && !compact}
+              <!-- KAN-1819: above the note, not in the header — it is about this note. A sibling of
+                   `.split`, so it can never be the thing that remounts the editor. On a phone the
+                   switch lives in the phone bar (KAY-209). -->
               <div class="mode-bar">
                 <ModeSwitch mode={shownMode} {windowClass} onchange={chooseMode} />
               </div>
@@ -1072,8 +1459,11 @@ import { watchViewport } from './lib/viewport'
               data-mode={shownMode}
               style:--reading-measure={readingMeasure(fullWidthReading)}
             >
+              <!-- A workspace note waits for the role lookup: the editor decides once, at mount, whether
+                   it is editable, so mounting it before the role is known could freeze an editor
+                   read-only. -->
               <EditorPane
-                {note}
+                note={workspaceOf(note) !== null && !workspacesLoaded ? null : note}
                 mode={shownMode}
                 error={failure === '' ? null : failure}
                 ondocument={publishDocument}
@@ -1082,6 +1472,8 @@ import { watchViewport } from './lib/viewport'
                 onupdated={noteUpdated}
                 oncommands={(next) => (editorCommands = next)}
                 onfocuschange={(focused) => (editorFocused = focused)}
+                readonly={noteReadonly}
+                workspaceName={noteWorkspaceName}
                 focusTitle={note !== null && note.ref === focusTitleRef}
                 ontitlefocused={() => (focusTitleRef = null)}
               />
@@ -1094,7 +1486,11 @@ import { watchViewport } from './lib/viewport'
             {/if}
           </div>
         {/if}
+        </div>
       </main>
+    {/if}
+    {#if desktop && route.name === 'note' && note !== null}
+      <StatusBar backlinks={backlinkCount} text={liveDocument !== '' ? liveDocument : note.body} mode={shownMode} />
     {/if}
     {#if railed}
       <!--
@@ -1126,6 +1522,18 @@ import { watchViewport } from './lib/viewport'
         <RightRail id="sheet-rail" {note} onexpired={discard} onrestored={noteRestored} oncount={(n) => (backlinkCount = n)} />
       </BottomSheet>
     {/if}
+    {#if moving !== null && moveOptions.length > 0}
+      <MoveNoteDialog
+        title={moving.title === '' ? moving.ref : moving.title}
+        from={containerName(workspaces, workspaceOf(moving))}
+        targets={moveOptions}
+        onconfirm={confirmMove}
+        oncancel={() => (moving = null)}
+      />
+    {/if}
+    {#if notice !== null}
+      <p class="notice-toast" role="status" data-testid="move-notice">{notice}</p>
+    {/if}
   {:else}
     <!-- KAN-555's landing state. KAN-1791 removed its paste form — GitHub sign-in is a full-page
          redirect now, so this file hands it `rejected` and never sees a token at all. -->
@@ -1137,7 +1545,7 @@ import { watchViewport } from './lib/viewport'
   /*
     KAN-1818. Written base = medium (600-839px): a slim nav rail, the list beside the note, the
     rail *below* the note. `min-width: 840px` is expanded (the original four regions);
-    `max-width: 599.98px` is compact (one screen at a time, bottom navigation bar). The numbers
+    `max-width: 599.98px` is compact (one column, the list a drawer). The numbers
     mirror `lib/windowClass.ts` and `tests/window-class.test.ts` checks them. Every grid track that
     holds content is `minmax(0, …)`, so nothing keeps a laptop-width minimum on a phone.
   */
@@ -1152,7 +1560,7 @@ import { watchViewport } from './lib/viewport'
   /* The list region, whenever there is one (`Sidebar` places itself by class, below). */
   .shell:has(> .list-panel) {
     grid-template-areas: 'topbar topbar topbar' 'nav sidebar main';
-    grid-template-columns: 3.75rem var(--left-col, 272px) minmax(0, 1fr);
+    grid-template-columns: 3.75rem var(--left-col, 300px) minmax(0, 1fr);
   }
 
   /* KAY-165: only collapse and expand animate; a drag sets the property directly and must not lag. */
@@ -1171,7 +1579,7 @@ import { watchViewport } from './lib/viewport'
      a column, not something that stacks. */
   .shell.railed {
     grid-template-areas: 'topbar topbar topbar' 'nav sidebar main' 'nav sidebar rail';
-    grid-template-columns: 3.75rem var(--left-col, 272px) minmax(0, 1fr);
+    grid-template-columns: 3.75rem var(--left-col, 300px) minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr) auto;
   }
 
@@ -1195,12 +1603,12 @@ import { watchViewport } from './lib/viewport'
     }
 
     .shell:has(> .list-panel) {
-      grid-template-columns: 7rem var(--left-col, 272px) minmax(0, 1fr);
+      grid-template-columns: 7rem var(--left-col, 300px) minmax(0, 1fr);
     }
 
     .shell.railed {
       grid-template-areas: 'topbar topbar topbar topbar' 'nav sidebar main rail';
-      grid-template-columns: 7rem var(--left-col, 272px) minmax(0, 1fr) var(--right-col, 300px);
+      grid-template-columns: 7rem var(--left-col, 300px) minmax(0, 1fr) var(--right-col, 300px);
       grid-template-rows: auto minmax(0, 1fr);
     }
 
@@ -1386,7 +1794,7 @@ import { watchViewport } from './lib/viewport'
     color: var(--on-secondary-container);
   }
 
-  .toggle .badge {
+  :is(.toggle, .round) .badge {
     position: absolute;
     top: 0.1rem;
     right: 0.05rem;
@@ -1401,6 +1809,19 @@ import { watchViewport } from './lib/viewport'
     text-align: center;
   }
 
+  .notice-toast {
+    position: fixed;
+    bottom: var(--space-4);
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 62;
+    margin: 0;
+    padding: var(--space-2) var(--space-4);
+    background: var(--inverse-surface);
+    color: var(--inverse-on-surface);
+    border-radius: var(--shape-sm);
+  }
+
   .notice {
     max-width: 34rem;
     margin: 0;
@@ -1408,26 +1829,145 @@ import { watchViewport } from './lib/viewport'
     color: var(--on-surface-variant);
   }
 
-  /* Compact: one screen at a time, the navigation bar along the bottom. The list and `main` never
-     coexist here (`shellRegions`), so both claim the one content area. */
+  /*
+    Compact (KAY-209): one column. No navigation bar: the list is a drawer over the note (the phone
+    section of NOTE-62), opened from the round button in the phone bar, and the drawer's own footer
+    holds Files, Search, Graph and Settings. The page keeps clear of the notch and home bar with
+    the safe-area insets (the viewport meta has `viewport-fit=cover`).
+  */
   @media (max-width: 599.98px) {
     .shell,
     .shell:has(> .list-panel),
     .shell.unauthenticated {
-      grid-template-areas: 'topbar' 'main' 'rail' 'nav';
+      grid-template-areas: 'topbar' 'main';
       grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: auto minmax(0, 1fr) auto auto;
+      grid-template-rows: auto minmax(0, 1fr);
+      padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px)
+        env(safe-area-inset-left, 0px);
     }
 
-    /* KAN-1826: the toolbar takes the bottom edge while a note is being edited. */
-    .shell.toolbar-open > :global(.nav-column) {
+    /* The list is a drawer here, so a resizer has no edge to sit on. Hiding it also keeps the one
+       frame between a resize and the re-render (old DOM, new CSS) from overflowing sideways. */
+    .shell > :global(.resizer) {
       display: none;
+    }
+
+    .phonebar {
+      display: flex;
+      grid-area: topbar;
+      align-items: center;
+      gap: var(--space-2);
+      min-width: 0;
+      padding: var(--space-2) var(--space-3);
+    }
+
+    .phone-mode {
+      flex: 1;
+      min-width: 0;
+    }
+
+    /* A round control that floats over the page: a tonal circle, a shadow only because it floats. */
+    .round {
+      position: relative;
+      display: inline-flex;
+      flex: none;
+      align-items: center;
+      justify-content: center;
+      width: 2.75rem;
+      height: 2.75rem;
+      padding: 0;
+      border: 0;
+      border-radius: var(--shape-full);
+      background: var(--surface-container-high);
+      box-shadow: var(--elevation-float);
+      color: var(--on-surface);
+      cursor: pointer;
+    }
+
+    .round.on {
+      background: var(--secondary-container);
+      color: var(--on-secondary-container);
+    }
+
+    /* Without a note there is only the one button: keep it left, whatever follows. */
+    .phonebar > .details-toggle {
+      margin-left: auto;
+    }
+
+    .phone-mode + .details-toggle {
+      margin-left: 0;
+    }
+
+    /* The list is the drawer: off-screen and `inert` while closed (the wrapper sets it), a modal
+       panel over the dimmed page while open. */
+    .list-panel {
+      position: fixed;
+      inset: 0 auto 0 0;
+      z-index: 40;
+      width: min(328px, 86vw);
+      padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+      border-radius: 0 var(--shape-xl) var(--shape-xl) 0;
+      background: var(--surface-container);
+      outline: none;
+      transform: translateX(-100%);
+      visibility: hidden;
+    }
+
+    .list-panel.open {
+      transform: none;
+      visibility: visible;
+    }
+
+    /* A leftward swipe closes the drawer, so the browser must not claim a horizontal drag. The
+       effective touch-action stops at the nearest scroll container (the list), hence the `*`. */
+    .list-panel,
+    .list-panel :global(*) {
+      touch-action: pan-y;
+    }
+
+    .list-panel > :global(.sidebar) {
+      border-right: 0;
+    }
+
+    .drawer-scrim {
+      position: fixed;
+      inset: 0;
+      z-index: 39;
+      background: color-mix(in srgb, var(--scrim) 40%, transparent);
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      .list-panel {
+        transition:
+          transform 0.25s ease-out,
+          visibility 0s linear 0.25s;
+      }
+
+      .list-panel.open {
+        transition: transform 0.25s ease-out;
+      }
+
+      .drawer-scrim {
+        animation: scrim-in 0.2s ease-out;
+      }
+
+      @keyframes scrim-in {
+        from {
+          opacity: 0;
+        }
+      }
+    }
+
+    /* KAY-209: the toolbar takes the bottom edge while a note is being edited (the keyboard is up). */
+    .shell.toolbar-open .phonebar {
+      padding-block: var(--space-1);
     }
 
     /* KAN-1826: a phone's keyboard leaves about half the screen. While the editor has focus the
        document gets it: the title and path step aside, and the editor may shrink below its usual
-       minimum. Save and the mode switch stay: on an iPhone there is no key to dismiss the keyboard,
-       and switching to Read is how a person leaves editing. Everything is back once focus leaves. */
+       minimum. The mode switch stays in the bar: on an iPhone there is no key to dismiss the
+       keyboard, and switching to Read is how a person leaves editing. Everything is back once focus
+       leaves. */
     .shell.toolbar-open .note-screen :global(.pane > header) {
       display: none;
     }
@@ -1436,21 +1976,9 @@ import { watchViewport } from './lib/viewport'
       min-height: 0;
     }
 
-    .shell.toolbar-open .mode-bar {
-      padding-top: 0.25rem;
-    }
-
     .shell.toolbar-open .note-screen :global(.pane) {
       gap: 0.5rem;
       padding-block: 0.5rem;
-    }
-
-    .list-panel {
-      grid-area: main;
-    }
-
-    .list-panel > :global(.sidebar) {
-      border-right: 0;
     }
 
     .topbar {
@@ -1463,23 +1991,67 @@ import { watchViewport } from './lib/viewport'
     .tagline {
       display: none;
     }
+  }
 
-    .back {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.4rem;
-      min-height: 2.75rem;
-      margin-left: -0.5rem;
-      padding: 0 0.5rem;
-    }
+  /*
+    KAY-197: the desktop layout (expanded, signed in), measured from Obsidian 1.16.2 in NOTE-62: no
+    topbar and no nav column. The left sidebar runs the full height (its own top row and footer
+    sit inside it), the note column has a tab bar and view header, the right sidebar is `.right-rail`.
+    Placed after the media blocks above so it wins by order as well as by the extra class.
+  */
+  .shell.desktop,
+  .shell.desktop:has(> .list-panel) {
+    grid-template-areas: 'sidebar main';
+    grid-template-columns: var(--left-col, var(--sidebar-width)) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
 
-    .toggle {
-      width: 2.75rem;
-      height: 2.75rem;
-    }
+  .shell.desktop.railed {
+    grid-template-areas: 'sidebar main rail';
+    grid-template-columns: var(--left-col, var(--sidebar-width)) minmax(0, 1fr) var(--right-col, var(--sidebar-width));
+  }
 
-    .mode-bar {
-      padding: 0.5rem 1rem 0;
-    }
+  .shell.desktop > .list-panel {
+    background: var(--surface-container);
+  }
+
+  /* Not while collapsed (`inert`): the panel is 0px wide and a border would leave a 1px sliver. */
+  .shell.desktop > .list-panel:not([inert]) {
+    border-right: 1px solid var(--outline-variant);
+  }
+
+  .shell.desktop > .list-panel > :global(.sidebar) {
+    border-right: 0;
+  }
+
+  .shell.desktop > main {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--surface);
+  }
+
+  .shell.desktop .main-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .shell.desktop .note-screen {
+    flex: 1;
+    height: auto;
+  }
+
+  .shell.desktop.railed > :global(.right-rail) {
+    max-height: none;
+    border-top: 0;
+    border-left: 1px solid var(--outline-variant);
+  }
+
+  /* Outside the desktop layout the wrapper is not a box: `main` keeps its one scrolling child. */
+  .main-body {
+    display: contents;
   }
 </style>

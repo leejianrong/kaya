@@ -16,6 +16,8 @@
  * `tests/auth.test.ts`-style fragment-sweeping to check, because there is no string to leak.
  */
 
+import type { Narrowing } from './tokenNarrowing'
+
 const IDENTITY_ERROR_CODE = 'identity_error'
 
 /** A refusal from `/auth/*`, `/users/*` or `/api/v1/tokens` — kaya's error shape, same as `ApiError`
@@ -51,6 +53,9 @@ export interface TokenSummary {
   created_at: string
   last_used_at: string | null
   expires_at: string | null
+  /** ADR 0020: absent or `null`/`true` is an un-narrowed token, which every older one is. */
+  workspace_allow?: number[] | null
+  allow_personal?: boolean
 }
 
 /** Only ever present on the response to {@link createToken} — see that function's own note. */
@@ -207,6 +212,9 @@ export interface DeviceAuthorization {
   status: DeviceAuthorizationStatus
   requested_scope: TokenScope
   expires_at: string
+  /** What the CLI asked to be narrowed to (ADR 0020); the consent screen pre-selects it. */
+  workspace_allow?: number[] | null
+  allow_personal?: boolean
 }
 
 /** `GET /auth/device/{userCode}`: what was requested, and whether it is still waiting on a human.
@@ -224,13 +232,34 @@ export async function getDeviceAuthorization(
   )
 }
 
+/** `narrowing` (ADR 0020) is the person's final choice on the consent screen; left out, the one the
+ * CLI asked for stands. */
 export async function approveDeviceAuthorization(
   userCode: string,
-  options: IdentityRequestOptions = {},
+  options: IdentityRequestOptions & { narrowing?: Narrowing } = {},
 ): Promise<DeviceAuthorization> {
+  const { narrowing, ...request } = options
   return identityRequest<DeviceAuthorization>(
     `/auth/device/${encodeURIComponent(userCode)}/approve`,
-    { method: 'POST' },
+    narrowing === undefined
+      ? { method: 'POST' }
+      : {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(narrowing),
+        },
+    request,
+  )
+}
+
+/** The workspaces the signed-in account belongs to, for the consent screen's picker. Read with the
+ * cookie session (the consent pages have no bearer), unlike `lib/workspaces.ts`'s own call. */
+export async function listAccountWorkspaces(
+  options: IdentityRequestOptions = {},
+): Promise<{ id: number; name: string }[]> {
+  return identityRequest<{ id: number; name: string }[]>(
+    '/api/v1/workspaces',
+    { method: 'GET' },
     options,
   )
 }
@@ -259,6 +288,9 @@ export interface AuthorizeParams {
   resource: string
   scope: TokenScope
   state: string | null
+  /** ADR 0020, sent on approve only; never part of the query string. */
+  workspace_allow?: number[] | null
+  allow_personal?: boolean
 }
 
 export interface AuthorizeInfo {

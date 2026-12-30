@@ -839,3 +839,66 @@ def test_links_does_not_hold_a_postgres_connection_across_the_upstream_call(
         "no pooled connection may be held while kaya is waiting on pandan (ADR 0003, and "
         "`app/auth/single_flight.py` for the shape of the failure it causes)"
     )
+
+
+# --- `GET /mentions/{target}`: the notes that cite a card or epic (KAY-217, ADR 0021) ---------
+
+
+def mentions(client: Any, target: str, token: str = ALICE_TOKEN) -> list[dict[str, Any]]:
+    response = client.get(f"/api/v1/mentions/{target}", headers=auth(token))
+    assert response.status_code == 200, response.text
+    return response.json()["notes"]
+
+
+def test_mentions_list_the_notes_citing_a_card_with_no_pandan_call(
+    client: Any, pandan: FakeCardEpicUpstream
+) -> None:
+    create(client, title="Plan", body="blocked on [[KAN-12]]")
+    create(client, title="Retro", body="[[kan-12]] and [[EPIC-3]]")
+    create(client, title="Other card", body="only [[KAN-120]]")
+    create(client, title="Fenced", body="```\n[[KAN-12]]\n```")
+    pandan.available = False
+
+    assert [n["title"] for n in mentions(client, "KAN-12")] == ["Retro", "Plan"]
+    assert [n["title"] for n in mentions(client, "kan-12")] == ["Retro", "Plan"]
+    assert [n["title"] for n in mentions(client, "EPIC-3")] == ["Retro"]
+    assert mentions(client, "KAN-999") == []
+    assert pandan.call_count == 0
+
+
+def test_mentions_never_include_another_users_notes(client: Any) -> None:
+    create(client, ALICE_TOKEN, title="Mine", body="[[KAN-12]]")
+    create(client, BOB_TOKEN, title="Bobs", body="[[KAN-12]]")
+
+    assert [n["title"] for n in mentions(client, "KAN-12", ALICE_TOKEN)] == ["Mine"]
+    assert [n["title"] for n in mentions(client, "KAN-12", BOB_TOKEN)] == ["Bobs"]
+
+
+def test_a_trashed_note_is_not_a_mention(client: Any) -> None:
+    gone = create(client, title="Gone", body="[[KAN-12]]")
+    assert client.delete(f"{NOTES}/{gone['ref']}", headers=auth()).status_code == 204
+
+    assert mentions(client, "KAN-12") == []
+
+
+def test_a_workspace_member_sees_workspace_notes_that_cite_a_card(client: Any) -> None:
+    created = client.post("/api/v1/workspaces", json={"name": "Team"}, headers=auth())
+    assert created.status_code == 201, created.text
+    workspace_id = created.json()["id"]
+    shared = client.post(
+        NOTES,
+        json={"title": "Shared", "body": "[[KAN-12]]", "workspace_id": workspace_id},
+        headers=auth(),
+    )
+    assert shared.status_code == 201, shared.text
+
+    assert [n["title"] for n in mentions(client, "KAN-12", ALICE_TOKEN)] == ["Shared"]
+    assert mentions(client, "KAN-12", BOB_TOKEN) == [], "bob is not a member"
+
+
+@pytest.mark.parametrize("target", ["NOTE-1", "KAN-", "KAN-1x", "PAN-1", "project:x", "12"])
+def test_a_target_that_is_not_a_card_or_epic_ref_is_a_422(client: Any, target: str) -> None:
+    response = client.get(f"/api/v1/mentions/{target}", headers=auth())
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "invalid_card_ref"

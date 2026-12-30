@@ -75,6 +75,27 @@ class NoteRead(BaseModel):
         return cls.model_validate(note)
 
 
+class MatchLine(BaseModel):
+    """One line of a search hit: ``marks`` are ``[start, end)`` offsets into ``text``."""
+
+    text: str
+    marks: list[list[int]]
+
+
+class SearchHit(NoteRead):
+    """A note found by ``?q=``, plus the lines that matched (KAY-205). A separate type so the pinned
+    ``NoteRead`` key list does not grow a field every non-search read would carry as ``[]``."""
+
+    context: list[MatchLine] = []
+
+
+class SearchList(BaseModel):
+    """``GET /notes?q=``: ``NoteList``'s envelope with hits that carry their ``context``."""
+
+    notes: list[SearchHit]
+    next_cursor: str | None = None
+
+
 class TrashedNoteRead(NoteRead):
     """A note in the trash (KAY-139): a ``NoteRead`` plus when it was trashed. A separate type so
     the pinned ``NoteRead`` key list (every live read) does not grow a field that is ``null``
@@ -160,6 +181,12 @@ class NoteUpdate(BaseModel):
     body: str | None = None
     path: str | None = Field(default=None, max_length=PATH_MAX)
 
+    workspace_id: int | None = None
+    """Move the note to another container: a workspace id, or an explicit ``null`` for personal
+    (ADR 0017's amendment). **Sent or not sent is the signal** (``model_fields_set``), so this is
+    the one field where ``null`` is a value; it is never in ``changes()`` and the route applies it
+    itself, after checking ``MANAGE`` on the source and ``WRITE`` on the destination."""
+
     format: bool = False
     """KAN-1814: run the markdown formatter over the body before saving. ``body`` may be omitted,
     which formats the *stored* body — the agent's "second pass" and the editor's save are the same
@@ -187,7 +214,11 @@ class NoteUpdate(BaseModel):
 
     @model_validator(mode="after")
     def _reject_explicit_nulls(self) -> "NoteUpdate":
-        nulled = sorted(name for name in self.model_fields_set if getattr(self, name) is None)
+        nulled = sorted(
+            name
+            for name in self.model_fields_set
+            if getattr(self, name) is None and name != "workspace_id"
+        )
 
         content_nulls = [name for name in nulled if name in CONTENT_FIELDS]
         if content_nulls:
@@ -383,6 +414,8 @@ class AttachmentRead(BaseModel):
     content_type: str
     size_bytes: int
     created_at: datetime
+    filename: str | None = None
+    """The uploader's display name; `null` for an upload from before names were recorded."""
     markdown: str
     """`![<filename or a generic word>](/api/v1/notes/{ref}/attachments/{id})` — a relative,
     same-origin path, never a direct R2 URL. `PreviewPane.svelte` recognises this exact shape and
@@ -392,12 +425,16 @@ class AttachmentRead(BaseModel):
 
     @classmethod
     def of(cls, attachment: Attachment, *, note_ref: str, alt: str) -> "AttachmentRead":
-        markdown = f"![{alt}](/api/v1/notes/{note_ref}/attachments/{attachment.id})"
+        label = "".join(c for c in alt if c not in "[]|\n\r")
+        target = f"/api/v1/notes/{note_ref}/attachments/{attachment.id}"
+        is_image = attachment.content_type.startswith("image/")
+        markdown = f"![{label}]({target})" if is_image else f"[{label}]({target})"
         return cls(
             id=attachment.id,
             content_type=attachment.content_type,
             size_bytes=attachment.size_bytes,
             created_at=attachment.created_at,
+            filename=attachment.filename,
             markdown=markdown,
         )
 
@@ -405,11 +442,12 @@ class AttachmentRead(BaseModel):
 class GraphNode(BaseModel):
     """One note, as a graph node — KAN-1050's `/graph`.
 
-    Three fields, no more: what a diagram needs to draw a node and let a click navigate to it.
+    Four fields, no more: what a diagram needs to draw a node and let a click navigate to it.
     ``ref`` rather than ``id`` (ADR 0008 — a note's identity is its ref, never its numeric id, and
     the frontend's ``navigate()``/``routeHref()`` already take refs, not ids). ``title`` for the
-    label. ``path`` is included because a future grouping-by-folder view is the obvious next cut of
-    this same graph, and it costs nothing to carry now — dropping an unused field later is free,
+    label. ``workspace_id`` (null: personal) lets a view tell containers apart.
+    ``path`` is included because a future grouping-by-folder view is the obvious next cut of this
+    same graph, and it costs nothing to carry now — dropping an unused field later is free,
     inventing a second graph read to add one field is not.
     """
 
@@ -418,6 +456,7 @@ class GraphNode(BaseModel):
     ref: str
     title: str
     path: str
+    workspace_id: int | None = None
 
 
 class GraphEdge(BaseModel):

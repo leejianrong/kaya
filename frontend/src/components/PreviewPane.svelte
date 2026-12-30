@@ -1,6 +1,13 @@
 <script lang="ts">
-  import { fetchAttachmentBlobUrl } from '../lib/attachments'
+  import {
+    fetchAttachmentBlob,
+    fetchAttachmentBlobUrl,
+    formatSize,
+    listAttachments,
+    type AttachmentRead,
+  } from '../lib/attachments'
   import { fetchBoardEmbed } from '../lib/embeds'
+  import { resolvePandanHref } from '../lib/meta'
   import { listLinks } from '../lib/notes'
   import { readingBody } from '../lib/readingBody'
   import { interceptClick } from '../lib/router'
@@ -15,6 +22,20 @@
    * it a chunk of its own. Same shape, and the same reasoning, as `EditorPane.svelte`'s `EditorKit`.
    */
   type Renderer = typeof import('../lib/markdown')
+
+  /** The image shown enlarged in the lightbox, or `null`. */
+  let zoomed: { url: string; alt: string; caption: string } | null = $state(null)
+  let lightbox: HTMLDialogElement | undefined = $state()
+  $effect(() => {
+    if (lightbox === undefined) {
+      return
+    }
+    if (zoomed !== null && !lightbox.open) {
+      lightbox.showModal()
+    } else if (zoomed === null && lightbox.open) {
+      lightbox.close()
+    }
+  })
 
   /**
    * KAN-554's live preview: the markdown being edited, rendered as you type.
@@ -167,6 +188,24 @@
   })
 
   /**
+   * KAY-217: the pandan origin, asked for once and only when a card has resolved (nothing else in
+   * this pane needs it), so a resolved chip can link out. `null` leaves the chip inert, which is also
+   * what an unreachable `/meta` gets.
+   */
+  let pandanHref: string | null = $state(null)
+  let askedForOrigin = false
+  $effect(() => {
+    const cardResolved = resolution?.some((row) => row.target_kind !== 'NOTE' && row.resolved_ref !== null)
+    if (cardResolved !== true || askedForOrigin) {
+      return
+    }
+    askedForOrigin = true
+    resolvePandanHref().then((href) => {
+      pandanHref = href
+    })
+  })
+
+  /**
    * A click on a resolved wikilink goes through the SPA router, which runs the unsaved-work guard.
    * One delegated listener on the container, because its children belong to `replaceChildren`. A
    * modified click or a middle click falls through to the browser, and the `href` is a real route.
@@ -177,7 +216,7 @@
       return
     }
     const onclick = (event: MouseEvent): void => {
-      const anchor = (event.target as Element | null)?.closest?.('a.wikilink')
+      const anchor = (event.target as Element | null)?.closest?.('a.wikilink:not(.card)')
       const href = anchor?.getAttribute('href')
       if (href !== null && href !== undefined) {
         interceptClick(event, href)
@@ -198,12 +237,13 @@
     // the rendering only (KAN-1824). Split and Preview show the body as written.
     const markdown = reading && note !== null ? readingBody(source, note.title) : source
     const rows = resolution
+    const origin = pandanHref
     if (target === undefined || loaded === null) {
       return
     }
     // `replaceChildren` and not an incremental patch: the fragment is the whole rendering, and a
     // preview is cheap to rebuild. A diff here would be a second rendering strategy to keep correct.
-    target.replaceChildren(loaded.renderMarkdown(markdown, { links: rows }))
+    target.replaceChildren(loaded.renderMarkdown(markdown, { links: rows, pandanHref: origin }))
 
     // KAN-1049: a second pass over the subtree just built, hydrating every `.embed-board`
     // placeholder `lib/markdown.ts` left behind. Not folded into `renderMarkdown` itself — that
@@ -349,6 +389,7 @@
    * ever will.
    */
   function hydrateAttachments(root: HTMLElement, signal: AbortSignal, createdUrls: string[]): void {
+    hydrateFileChips(root, signal)
     for (const el of root.querySelectorAll<HTMLElement>('.embed-attachment')) {
       const noteRef = el.dataset.attachmentNote
       const id = Number.parseInt(el.dataset.attachmentId ?? '', 10)
@@ -387,6 +428,8 @@
    */
   function applyAttachmentResult(el: HTMLElement, url: string | null, alt: string): void {
     el.replaceChildren()
+    const caption = el.dataset.attachmentCaption ?? ''
+    const width = Number.parseInt(el.dataset.attachmentWidth ?? '', 10)
 
     if (url === null) {
       const notice = document.createElement('span')
@@ -402,7 +445,102 @@
     img.src = url
     img.alt = alt
     img.loading = 'lazy'
-    el.append(img)
+    if (Number.isFinite(width)) {
+      img.style.width = `${width}px`
+    }
+    // The image is a button so keyboard and touch users can enlarge it too.
+    const zoom = document.createElement('button')
+    zoom.type = 'button'
+    zoom.className = 'attachment-zoom'
+    zoom.setAttribute('aria-label', alt === '' ? 'Enlarge image' : `Enlarge ${alt}`)
+    zoom.append(img)
+    zoom.addEventListener('click', () => {
+      zoomed = { url, alt, caption }
+    })
+    if (caption === '') {
+      el.append(zoom)
+      return
+    }
+    el.classList.add('has-caption')
+    const text = document.createElement('span')
+    text.className = 'attachment-caption'
+    text.textContent = caption
+    el.append(zoom, text)
+  }
+
+  /** The note's attachment listing, fetched once per render pass and only if a chip needs it. */
+  function hydrateFileChips(root: HTMLElement, signal: AbortSignal): void {
+    const chips = root.querySelectorAll<HTMLElement>('.embed-attachment-file')
+    if (chips.length === 0) {
+      return
+    }
+    const listings: Record<string, Promise<AttachmentRead[] | null>> = {}
+    for (const el of chips) {
+      const noteRef = el.dataset.attachmentNote
+      const id = Number.parseInt(el.dataset.attachmentId ?? '', 10)
+      if (noteRef === undefined || !Number.isFinite(id)) {
+        continue
+      }
+      const name = el.dataset.attachmentName ?? ''
+      listings[noteRef] ??= listAttachments(noteRef, { signal })
+      void listings[noteRef].then((rows) => {
+        if (signal.aborted) {
+          return
+        }
+        const row = rows?.find((candidate) => candidate.id === id)
+        applyFileChip(el, noteRef, id, row?.filename ?? name, row?.size_bytes ?? null)
+      })
+    }
+  }
+
+  function applyFileChip(
+    el: HTMLElement,
+    noteRef: string,
+    id: number,
+    name: string,
+    size: number | null,
+  ): void {
+    const label = name === '' ? 'attachment' : name
+    const sizeText = size === null ? '' : formatSize(size)
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'attachment-chip'
+    button.setAttribute('aria-label', `Download ${label}${sizeText === '' ? '' : `, ${sizeText}`}`)
+    const nameEl = document.createElement('span')
+    nameEl.className = 'attachment-chip-name'
+    nameEl.textContent = label
+    button.append(nameEl)
+    if (sizeText !== '') {
+      const sizeEl = document.createElement('span')
+      sizeEl.className = 'attachment-chip-size'
+      sizeEl.textContent = sizeText
+      button.append(sizeEl)
+    }
+    button.addEventListener('click', () => void download(button, noteRef, id, label))
+    el.replaceChildren(button)
+  }
+
+  /** Fetch with the caller's bearer, then save through a short-lived `blob:` link. */
+  async function download(
+    button: HTMLButtonElement,
+    noteRef: string,
+    id: number,
+    name: string,
+  ): Promise<void> {
+    button.disabled = true
+    const blob = await fetchAttachmentBlob(noteRef, id)
+    button.disabled = false
+    if (blob === null) {
+      button.dataset.failed = 'true'
+      button.title = 'Could not download this file'
+      return
+    }
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = name
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 10_000)
   }
 </script>
 
@@ -427,6 +565,27 @@
     the renderer has already thrown it away.
   -->
   <div class="rendered" data-testid="preview" bind:this={rendered}></div>
+
+  <!-- A sibling of `.rendered`, never inside it. Esc and the backdrop close it, focus returns to
+       the image that opened it. -->
+  <dialog
+    class="lightbox"
+    bind:this={lightbox}
+    aria-label={zoomed?.alt || 'Enlarged image'}
+    onclose={() => (zoomed = null)}
+    onclick={(event) => {
+      if (event.target === lightbox) {
+        zoomed = null
+      }
+    }}
+    data-testid="attachment-lightbox"
+  >
+    {#if zoomed}
+      <img src={zoomed.url} alt={zoomed.alt} />
+      {#if zoomed.caption}<p>{zoomed.caption}</p>{/if}
+      <button type="button" class="lightbox-close" onclick={() => (zoomed = null)}>Close</button>
+    {/if}
+  </dialog>
 </section>
 
 <style>
@@ -690,6 +849,117 @@
   */
   .rendered :global(.embed-attachment) {
     display: inline-block;
+  }
+
+  .rendered :global(.embed-attachment.has-caption) {
+    display: inline-flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    max-width: 100%;
+  }
+
+  .rendered :global(.attachment-caption) {
+    color: var(--on-surface-variant);
+    font-size: 0.85em;
+  }
+
+  .rendered :global(.attachment-zoom) {
+    display: block;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: zoom-in;
+    max-width: 100%;
+  }
+
+  .rendered :global(.attachment-zoom:focus-visible) {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+
+  .rendered :global(.attachment-zoom img) {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    border-radius: var(--shape-sm);
+  }
+
+  .rendered :global(.attachment-chip) {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    max-width: 100%;
+    padding: 0.25rem 0.75rem;
+    border: 1px solid var(--outline-variant);
+    border-radius: var(--shape-full);
+    background: var(--surface-container-low);
+    color: var(--on-surface);
+    font: inherit;
+    font-size: 0.9em;
+    cursor: pointer;
+  }
+
+  .rendered :global(.attachment-chip:hover) {
+    background: var(--surface-container-high);
+  }
+
+  .rendered :global(.attachment-chip:focus-visible) {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+
+  .rendered :global(.attachment-chip[data-failed='true']) {
+    border-color: var(--error);
+  }
+
+  .rendered :global(.attachment-chip-name) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .rendered :global(.attachment-chip-size) {
+    color: var(--on-surface-variant);
+    font-size: 0.85em;
+  }
+
+  .lightbox {
+    max-width: min(96vw, 1200px);
+    max-height: 94vh;
+    padding: 0.75rem;
+    border: 0;
+    border-radius: var(--shape-md);
+    background: var(--surface-container-high);
+    color: var(--on-surface);
+  }
+
+  .lightbox::backdrop {
+    background: color-mix(in srgb, var(--scrim) 60%, transparent);
+  }
+
+  .lightbox img {
+    display: block;
+    max-width: min(90vw, 1150px);
+    max-height: 80vh;
+    margin: 0 auto;
+  }
+
+  .lightbox p {
+    margin: 0.5rem 0 0;
+    text-align: center;
+  }
+
+  .lightbox-close {
+    display: block;
+    margin: 0.75rem auto 0;
+    padding: 0 1.25rem;
+    min-height: 2.5rem;
+    border: 1px solid var(--outline);
+    border-radius: var(--shape-full);
+    background: transparent;
+    color: var(--on-surface);
+    font: inherit;
+    cursor: pointer;
   }
 
   .rendered :global(.embed-attachment-unavailable) {

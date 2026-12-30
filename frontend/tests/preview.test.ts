@@ -637,6 +637,37 @@ describe('a note attachment image hydrates after render (R14, KAN-1067/1068)', (
     expect(host.querySelector('.embed-attachment')?.textContent).not.toContain('Loading')
   })
 
+  it('wraps the image in an enlarge button, sizes it and shows the caption (KAY-228)', async () => {
+    const { resolve } = deferredBlobFetch()
+    const body = '![a photo|320](/api/v1/notes/NOTE-6/attachments/34 "Q3 chart")\n'
+    mounted.push(mount(PreviewPane, { target: host, props: { note: note(), source: body } }))
+    await previewRendered(host)
+    resolve(ATTACHMENT_URL, 'pixels')
+    await settle()
+
+    const zoom = host.querySelector<HTMLButtonElement>('.embed-attachment button.attachment-zoom')
+    expect(zoom?.getAttribute('aria-label')).toBe('Enlarge a photo')
+    expect(zoom?.querySelector('img')?.style.width).toBe('320px')
+    expect(host.querySelector('.attachment-caption')?.textContent).toBe('Q3 chart')
+  })
+
+  it('shows a file link as a chip with its size, labelled for a screen reader (KAY-228)', async () => {
+    globalThis.fetch = vi.fn(async () =>
+      new Response(
+        JSON.stringify([{ id: 9, filename: 'plan.pdf', size_bytes: 2411724, content_type: 'application/pdf' }]),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    ) as unknown as typeof fetch
+    const body = '[plan.pdf](/api/v1/notes/NOTE-6/attachments/9)\n'
+    mounted.push(mount(PreviewPane, { target: host, props: { note: note(), source: body } }))
+    await previewRendered(host)
+    await settle()
+
+    const chip = host.querySelector<HTMLButtonElement>('button.attachment-chip')
+    expect(chip?.getAttribute('aria-label')).toBe('Download plan.pdf, 2.3 MB')
+    expect(chip?.textContent).toContain('2.3 MB')
+  })
+
   it('never puts a direct R2 URL, or any fetchable URL, in the rendered DOM before hydration', async () => {
     const { calls } = deferredBlobFetch()
     const body = '![a photo](/api/v1/notes/NOTE-6/attachments/34)\n'

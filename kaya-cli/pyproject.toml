@@ -158,7 +158,23 @@ name = "kaya-notes"
 # `kaya-client` 0.23.0.
 # 0.31.0 — KAY-139: `note delete` now moves a note to the trash; new `note trash`, `note restore`,
 # `note purge`. Needs `kaya-client` 0.24.0.
-version = "0.31.0"
+# 0.32.0 — KAY-175 (ADR 0017): `workspaces`, `workspace-{get,create,delete}`, `members`,
+# `member-{add,role,remove}`, flat words for the parity reader's sake. Each is one `kaya-client`
+# call. Needs `kaya-client` 0.25.0.
+# 0.33.0 — KAY-175: `whoami`, `member-leave`, and `note move` gains `--workspace ID` / `--personal`
+# (its path is now optional). Needs `kaya-client` 0.26.0.
+# 0.34.0 — KAY-175: `note list` and `note trash` gain `--workspace ID` / `--personal`. Needs
+# `kaya-client` 0.27.0.
+# 0.36.0 — KAY-219 (ADR 0019): `note tree [PATH]`. Needs `kaya-client` 0.29.0.
+# 0.37.0 — KAY-205: search operator help in `note list --help`.
+# 0.38.0 — KAY-220: `note outline`, `note append`, `note get --section`, `note edit --section`.
+# Needs `kaya-client` 0.30.0.
+# 0.39.0 — KAY-221: `note restore-version REF VERSION`. Needs `kaya-client` 0.31.0.
+# 0.40.0 — KAY-217: `mentions KAN-12`, the notes citing a card or epic. Needs `kaya-client` 0.32.0.
+# 0.41.0 — KAY-229: `attach`, `attachments`, `attachment-get`, `attachment-delete`. Needs
+# `kaya-client` 0.33.0.
+# 0.42.0 — KAY-233: `export-all` / `import-all` carry attachments. Needs `kaya-client` 0.34.0.
+version = "0.42.0"
 description = "kaya — the notes CLI"
 readme = "README.md"
 license = "Apache-2.0"

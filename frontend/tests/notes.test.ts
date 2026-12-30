@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import * as auth from '../src/lib/auth'
+import { fetchGraph } from '../src/lib/graph'
 import {
   deleteNote,
   listBacklinks,
@@ -16,6 +17,7 @@ import {
   restoreNote,
   moveFolder,
   moveNote,
+  moveNoteToContainer,
   notePath,
   updateNote,
 } from '../src/lib/notes'
@@ -146,6 +148,13 @@ describe('moveFolder', () => {
     expect(JSON.parse(init.body as string)).toEqual({ from: 'journal', to: 'diary' })
   })
 
+  it('names the workspace container when given one (ADR 0017)', async () => {
+    const fetchImpl = recorder({ moved: 1 })
+    await moveFolder('a', 'b', { fetchImpl }, 4)
+    const [, init] = vi.mocked(fetchImpl).mock.calls[0] as [string, RequestInit]
+    expect(JSON.parse(init.body as string)).toEqual({ from: 'a', to: 'b', workspace_id: 4 })
+  })
+
   it('surfaces a 422 invalid_folder_move with the server message', async () => {
     const fetchImpl = recorder(
       { error: { code: 'invalid_folder_move', message: 'cannot move a folder into itself' } },
@@ -266,5 +275,69 @@ describe('the trash (KAY-139)', () => {
 
     const [url, init] = vi.mocked(fetchImpl).mock.calls[0] as unknown as [string, RequestInit]
     expect([url, init.method]).toEqual(['/api/v1/notes/NOTE-1/purge', 'DELETE'])
+  })
+})
+
+describe('the server-side container filter (KAY-175)', () => {
+  const urlsOf = (fetchImpl: typeof fetch): string[] =>
+    vi.mocked(fetchImpl).mock.calls.map((call) => (call as unknown as [string])[0])
+
+  it('sends workspace_id=personal or the id on a list, with q', async () => {
+    const personal = recorder({ notes: [] })
+    await listNotes({ workspace: null, fetchImpl: personal })
+    expect(urlsOf(personal)).toEqual(['/api/v1/notes?workspace_id=personal'])
+    const team = recorder({ notes: [] })
+    await listNotes({ q: 'a b', workspace: 7, fetchImpl: team })
+    expect(urlsOf(team)).toEqual(['/api/v1/notes?q=a%20b&workspace_id=7'])
+  })
+
+  it('repeats the filter on every cursor page', async () => {
+    const pages = [
+      { notes: [{ ref: 'NOTE-1' }], next_cursor: 'c1' },
+      { notes: [{ ref: 'NOTE-2' }], next_cursor: 'c2' },
+      { notes: [{ ref: 'NOTE-3' }], next_cursor: null },
+    ]
+    const fetchImpl = vi.fn(
+      async () => new Response(JSON.stringify(pages.shift()), { status: 200, headers: { 'Content-Type': 'application/json' } }),
+    ) as unknown as typeof fetch
+    const notes = await listNotes({ workspace: 3, fetchImpl })
+    expect(notes).toHaveLength(3)
+    expect(urlsOf(fetchImpl)).toEqual([
+      '/api/v1/notes?workspace_id=3',
+      '/api/v1/notes?workspace_id=3&limit=200&cursor=c1',
+      '/api/v1/notes?workspace_id=3&limit=200&cursor=c2',
+    ])
+  })
+
+  it('filters the trash, cursor pages included', async () => {
+    const pages = [
+      { notes: [{ ref: 'NOTE-1' }], next_cursor: 'c1' },
+      { notes: [{ ref: 'NOTE-2' }], next_cursor: null },
+    ]
+    const fetchImpl = vi.fn(
+      async () => new Response(JSON.stringify(pages.shift()), { status: 200, headers: { 'Content-Type': 'application/json' } }),
+    ) as unknown as typeof fetch
+    await listTrash({ workspace: null, fetchImpl })
+    expect(urlsOf(fetchImpl)).toEqual([
+      '/api/v1/notes/trash?workspace_id=personal',
+      '/api/v1/notes/trash?workspace_id=personal&limit=200&cursor=c1',
+    ])
+  })
+
+  it('filters the graph, and sends nothing when no container is given', async () => {
+    const some = recorder({ nodes: [], edges: [] })
+    await fetchGraph({ workspace: 4, fetchImpl: some })
+    expect(urlsOf(some)).toEqual(['/api/v1/graph?workspace_id=4'])
+    const none = recorder({ nodes: [], edges: [] })
+    await fetchGraph({ fetchImpl: none })
+    expect(urlsOf(none)).toEqual(['/api/v1/graph'])
+  })
+
+  it('moves a note with an explicit workspace_id, null meaning personal', async () => {
+    const fetchImpl = recorder({ ref: 'NOTE-1' })
+    await moveNoteToContainer('NOTE-1', null, { fetchImpl })
+    await moveNoteToContainer('NOTE-1', 5, { fetchImpl })
+    const bodies = vi.mocked(fetchImpl).mock.calls.map((call) => (call as unknown as [string, RequestInit])[1].body)
+    expect(bodies).toEqual(['{"workspace_id":null}', '{"workspace_id":5}'])
   })
 })

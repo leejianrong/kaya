@@ -67,7 +67,7 @@ class StoredObject:
 
 
 class ObjectStorage(Protocol):
-    """The two calls an attachment needs, behind a seam fakeable at the boundary — the same
+    """The three calls an attachment needs, behind a seam fakeable at the boundary — the same
     reasoning `CardEpicUpstream`/`BoardEmbedUpstream` give for pandan, aimed at R2 instead."""
 
     def put(self, key: str, body: BinaryIO, *, content_type: str) -> None:
@@ -80,6 +80,11 @@ class ObjectStorage(Protocol):
         """The object at ``key``, or ``None`` if there is none. ``None`` rather than raising: a
         missing key is an ordinary, expected outcome (the row was deleted, or the object never
         finished uploading), not the network failure `ObjectStorageUnavailable` reports."""
+        ...
+
+    def delete(self, key: str) -> None:
+        """Remove the object at ``key``. Deleting a key that is not there is not an error (S3
+        semantics), so a retried purge is safe."""
         ...
 
 
@@ -101,13 +106,17 @@ class R2ObjectStorage:
         self._bucket = bucket
         # `client` passed in (tests only) carries its own configuration; built here otherwise —
         # the same asymmetry `PandanCardEpicUpstream`'s constructor comment argues for its client.
-        self._client = client if client is not None else boto3.client(
-            "s3",
-            endpoint_url=endpoint_url,
-            aws_access_key_id=access_key_id,
-            aws_secret_access_key=secret_access_key,
-            region_name=region,
-            config=BotoConfig(signature_version="s3v4"),
+        self._client = (
+            client
+            if client is not None
+            else boto3.client(
+                "s3",
+                endpoint_url=endpoint_url,
+                aws_access_key_id=access_key_id,
+                aws_secret_access_key=secret_access_key,
+                region_name=region,
+                config=BotoConfig(signature_version="s3v4"),
+            )
         )
 
     def put(self, key: str, body: BinaryIO, *, content_type: str) -> None:
@@ -117,6 +126,12 @@ class R2ObjectStorage:
             )
         except (BotoCoreError, ClientError) as exc:
             raise ObjectStorageUnavailable(f"could not upload {key!r} to R2") from exc
+
+    def delete(self, key: str) -> None:
+        try:
+            self._client.delete_object(Bucket=self._bucket, Key=key)
+        except (BotoCoreError, ClientError) as exc:
+            raise ObjectStorageUnavailable(f"could not delete {key!r} from R2") from exc
 
     def get(self, key: str) -> StoredObject | None:
         try:

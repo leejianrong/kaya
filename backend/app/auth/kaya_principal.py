@@ -88,6 +88,10 @@ def principal_from_pat(session: Session, bearer: str | None, *, secret: str) -> 
         token_id=pat.id,
         token_prefix=pat.token_prefix,
         token_name=pat.name,
+        workspace_allow=(
+            frozenset(pat.workspace_allow) if pat.workspace_allow is not None else None
+        ),
+        allow_personal=pat.allow_personal,
     )
 
 

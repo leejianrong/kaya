@@ -29,7 +29,7 @@ near this repository.
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from kaya_client import KayaClient, Payload, api_url, open_client
+from kaya_client import KayaClient, Payload, UsageError, api_url, open_client
 
 from kaya_mcp.request_auth import get_request_token
 
@@ -46,17 +46,31 @@ def _client() -> Iterator[KayaClient]:
         yield client
 
 
-def list_notes(cursor: str | None = None, limit: int | None = None) -> Payload:
+def list_notes(
+    cursor: str | None = None,
+    limit: int | None = None,
+    workspace: int | None = None,
+    personal: bool = False,
+) -> Payload:
     """`list_notes`: one page of the caller's notes, newest first (KAY-140: default 50, max 200;
     `next_cursor` on the result continues it)."""
     with _client() as client:
-        return client.list_notes(cursor=cursor, limit=limit)
+        return client.list_notes(
+            workspace_id=workspace, personal=personal, cursor=cursor, limit=limit
+        )
 
 
-def get_note(ref: str) -> Payload:
-    """`get_note`: one note. The ref reaches the API untouched (ADR 0008)."""
+def get_note(ref: str, section: str | None = None) -> Payload:
+    """`get_note`: one note, or with `section` only that heading's section (KAY-220). The ref
+    reaches the API untouched (ADR 0008)."""
     with _client() as client:
-        return client.get_note(ref)
+        return client.get_note(ref, section=section)
+
+
+def note_outline(ref: str) -> Payload:
+    """`note_outline` (ADR 0019, KAY-220): the heading map, so a caller reads one section."""
+    with _client() as client:
+        return client.note_outline(ref)
 
 
 def create_note(title: str, *, body: str | None, path: str | None) -> Payload:
@@ -73,11 +87,36 @@ def edit_note(
     path: str | None,
     if_updated_at: str | None,
     format: bool = False,  # noqa: A002 - the wire field's own name, same as the client's
+    section: str | None = None,
+    append: str | None = None,
 ) -> Payload:
     """`edit_note`: a `PATCH`, guarded only when `if_updated_at` is given (ADR 0009).
 
     `format` (KAN-1816) is the same `PATCH` with the server's formatter on — `kaya note format`'s
-    request. A format-only call is `ref` + `format=True` (+ the precondition)."""
+    request. A format-only call is `ref` + `format=True` (+ the precondition).
+
+    `section` / `append` (KAY-220, ADR 0019's operation list) are the same two edits as
+    `kaya note edit --section` and `kaya note append`: `section` + `body` replaces that section,
+    `append` adds text at the end of the note or of `section`. Each is a read then one guarded
+    `PATCH`, and each refuses a field it would silently ignore."""
+    if section is not None or append is not None:
+        stray = [n for n, v in (("title", title), ("path", path)) if v is not None]
+        if append is not None and body is not None:
+            stray.append("body")
+        if stray or (append is None and body is None):
+            raise UsageError(
+                "`section` with `body` replaces a section, and `append` (with an optional "
+                "`section`) adds text; neither takes title or path, and `append` takes no body",
+                arg="section" if section is not None else "append",
+            )
+        with _client() as client:
+            if append is not None:
+                return client.append_to_note(
+                    ref, append, section=section, if_updated_at=if_updated_at, format=format
+                )
+            return client.edit_section(
+                ref, str(section), str(body), if_updated_at=if_updated_at, format=format
+            )
     with _client() as client:
         return client.update_note(
             ref,
@@ -90,14 +129,22 @@ def edit_note(
         )
 
 
-def search_notes(q: str, cursor: str | None = None, limit: int | None = None) -> Payload:
+def search_notes(
+    q: str,
+    cursor: str | None = None,
+    limit: int | None = None,
+    workspace: int | None = None,
+    personal: bool = False,
+) -> Payload:
     """`search_notes`: the same `list_notes` call with `q` forwarded (KAN-558/559).
 
     There is no separate search method on `KayaClient` — the API returns the same `NoteList`
     shape either way — so there is no separate call here either.
     """
     with _client() as client:
-        return client.list_notes(q, cursor=cursor, limit=limit)
+        return client.list_notes(
+            q, workspace_id=workspace, personal=personal, cursor=cursor, limit=limit
+        )
 
 
 def get_backlinks(ref: str) -> Payload:
@@ -121,3 +168,59 @@ def get_backlinks(ref: str) -> Payload:
     """
     with _client() as client:
         return client.backlinks(ref)
+
+
+def list_workspaces() -> Payload:
+    """`list_workspaces` (ADR 0019, KAY-223): the workspaces the caller belongs to, with their role.
+
+    Read-only on purpose. Membership changes (`member-add|role|remove|leave`) are CLI and REST only
+    (ADR 0019 §Rules carried forward 5), so no tool here may grow one.
+    """
+    with _client() as client:
+        return client.list_workspaces()
+
+
+def move_note(ref: str, path: str) -> Payload:
+    """`move_note` (ADR 0019, KAY-219): `KayaClient.move_note`, which is `update_note(path=...)`
+    on the wire (ADR 0008). Path only: moving between workspaces stays CLI/REST."""
+    with _client() as client:
+        return client.move_note(ref, path)
+
+
+def list_tree(
+    path: str | None = None, workspace: int | None = None, personal: bool = False
+) -> Payload:
+    """`list_tree` (ADR 0019, KAY-219): one folder level, grouped by the client."""
+    with _client() as client:
+        return client.note_tree(path, workspace_id=workspace, personal=personal)
+
+
+def delete_note(ref: str) -> Payload:
+    """`delete_note` (ADR 0019, KAY-219): into the trash only. `purge_note` is deliberately not a
+    tool (ADR 0019: no permanent deletion over MCP); `restore_note` undoes this."""
+    with _client() as client:
+        return client.delete_note(ref)
+
+
+def restore_note(ref: str) -> Payload:
+    """`restore_note` (ADR 0019, KAY-219): a trashed note back, ref and history intact."""
+    with _client() as client:
+        return client.restore_note(ref)
+
+
+def list_versions(ref: str) -> Payload:
+    """`list_versions` (ADR 0019, KAY-221): `KayaClient.history`, newest first, with the actor."""
+    with _client() as client:
+        return client.history(ref)
+
+
+def diff_version(ref: str, from_version: int | None, to_version: int | None) -> Payload:
+    """`diff_version` (ADR 0019, KAY-221): a unified diff, computed in the client (no endpoint)."""
+    with _client() as client:
+        return client.diff_versions(ref, from_version, to_version)
+
+
+def restore_version(ref: str, version: int, if_updated_at: str | None) -> Payload:
+    """`restore_version` (ADR 0019, KAY-221): an earlier body back, saved as a new version."""
+    with _client() as client:
+        return client.restore_version(ref, version, if_updated_at=if_updated_at)

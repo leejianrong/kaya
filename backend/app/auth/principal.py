@@ -35,6 +35,18 @@ class Principal:
     version as its actor). All `None` for a cookie session. Only the non-secret display prefix,
     never the bearer."""
 
+    workspace_allow: frozenset[int] | None = None
+    allow_personal: bool = True
+    """ADR 0020 (KAY-176): a token's optional narrowing. `workspace_allow=None` is every
+    workspace the account belongs to; a set is only those. `allow_personal=False` hides the
+    account's personal notes. Both can only *remove* access: ``app/auth/authorization.py`` applies
+    them on top of the membership and ownership checks, never instead of them. A cookie session,
+    and any `Principal` built without naming them, is unrestricted."""
+
+    @property
+    def narrowed(self) -> bool:
+        return self.workspace_allow is not None or not self.allow_personal
+
     @property
     def channel(self) -> str:
         return "token" if self.token_id is not None else "session"

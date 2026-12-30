@@ -1,3 +1,5 @@
+import { SETTINGS_SECTIONS, type SettingsSection } from './settingsNav'
+
 /**
  * Six routes, still zero dependencies.
  *
@@ -31,8 +33,9 @@ export type Route =
   | { name: 'graph' }
   | { name: 'tokens' }
   | { name: 'pandan' }
-  | { name: 'settings' }
+  | { name: 'settings'; section?: SettingsSection }
   | { name: 'trash' }
+  | { name: 'workspaces' }
   | { name: 'device' }
   | { name: 'unknown'; path: string }
 
@@ -77,8 +80,17 @@ export function parseRoute(pathname: string): Route {
     return { name: 'settings' }
   }
 
+  const section = path.startsWith('/settings/') ? path.slice('/settings/'.length) : null
+  if (section !== null && (SETTINGS_SECTIONS as readonly string[]).includes(section)) {
+    return { name: 'settings', section: section as SettingsSection }
+  }
+
   if (path === '/trash') {
     return { name: 'trash' }
+  }
+
+  if (path === '/workspaces') {
+    return { name: 'workspaces' }
   }
 
   if (path === '/device') {
@@ -102,9 +114,11 @@ export function routeHref(route: Route): string {
     case 'pandan':
       return '/pandan'
     case 'settings':
-      return '/settings'
+      return route.section === undefined ? '/settings' : `/settings/${route.section}`
     case 'trash':
       return '/trash'
+    case 'workspaces':
+      return '/workspaces'
     case 'device':
       return '/device'
     case 'unknown':

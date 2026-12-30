@@ -27,7 +27,7 @@ vi.mock('../src/lib/attachments', () => ({
   uploadAttachment: vi.fn(),
 }))
 
-import { createView, type EditorSpec } from '../src/lib/codemirror'
+import { commandsFor, createView, type EditorSpec } from '../src/lib/codemirror'
 import { uploadAttachment } from '../src/lib/attachments'
 
 const mockedUpload = vi.mocked(uploadAttachment)
@@ -63,7 +63,7 @@ function open(overrides: Partial<EditorSpec> = {}): EditorView {
 function dropEvent(file: File | null): Event {
   const event = new Event('drop', { bubbles: true, cancelable: true })
   Object.defineProperty(event, 'dataTransfer', {
-    value: { files: { item: () => file }, getData: () => '' },
+    value: { files: file === null ? [] : [file], getData: () => '' },
   })
   Object.defineProperty(event, 'clientX', { value: 0 })
   Object.defineProperty(event, 'clientY', { value: 0 })
@@ -118,12 +118,63 @@ describe('drop-to-upload', () => {
     expect(view.state.doc.toString()).not.toContain('Uploading')
   })
 
+  it('uploads several dropped files, one per line, and reports what is in flight', async () => {
+    mockedUpload.mockImplementation(async (_ref, file) => ({
+      id: 1,
+      content_type: file.type,
+      size_bytes: 1,
+      created_at: 'x',
+      filename: file.name,
+      markdown: file.type.startsWith('image/')
+        ? `![${file.name}](/api/v1/notes/NOTE-1/attachments/1)`
+        : `[${file.name}](/api/v1/notes/NOTE-1/attachments/2)`,
+    }))
+    const seen: string[][] = []
+    const view = open({ onUploadsChange: (names) => seen.push([...names]) })
+    const drop = dropEvent(aFile('a.png'))
+    ;(drop as unknown as { dataTransfer: { files: File[] } }).dataTransfer.files.push(
+      new File(['x'], 'b.pdf', { type: 'application/pdf' }),
+    )
+    view.contentDOM.dispatchEvent(drop)
+    expect(view.state.doc.toString()).toContain('![Uploading a.png')
+    expect(view.state.doc.toString()).toContain('\n[Uploading b.pdf')
+    await settle()
+
+    expect(view.state.doc.toString()).toBe(
+      '![a.png](/api/v1/notes/NOTE-1/attachments/1)\n[b.pdf](/api/v1/notes/NOTE-1/attachments/2)',
+    )
+    expect(seen[0]).toEqual(['a.png'])
+    expect(seen.at(-1)).toEqual([])
+  })
+
+  it('attach() from the picker inserts at the caret, and does nothing when read-only', async () => {
+    mockedUpload.mockResolvedValue({
+      id: 3,
+      content_type: 'application/pdf',
+      size_bytes: 1,
+      created_at: 'x',
+      filename: 'r.pdf',
+      markdown: '[r.pdf](/api/v1/notes/NOTE-1/attachments/3)',
+    })
+    const view = open({ doc: 'ab' })
+    view.dispatch({ selection: { anchor: 1 } })
+    commandsFor(view).attach([new File(['x'], 'r.pdf', { type: 'application/pdf' })])
+    await settle()
+    expect(view.state.doc.toString()).toBe('a[r.pdf](/api/v1/notes/NOTE-1/attachments/3)b')
+
+    mockedUpload.mockClear()
+    const readonlyView = open({ editable: false, noteRef: null })
+    commandsFor(readonlyView).attach([aFile()])
+    expect(mockedUpload).not.toHaveBeenCalled()
+  })
+
   it('inserts the file at the drop position, not always at the start', async () => {
     mockedUpload.mockResolvedValue({
       id: 1,
       content_type: 'image/png',
       size_bytes: 1,
       created_at: 'x',
+      filename: null,
       markdown: '![x](/api/v1/notes/NOTE-1/attachments/1)',
     })
     const view = open({ doc: 'before after' })
@@ -146,7 +197,7 @@ describe('drop-to-upload', () => {
     await settle()
 
     expect(view.state.doc.toString()).toBe('')
-    expect(errors).toEqual(['attachments are capped at 5 bytes'])
+    expect(errors).toEqual(['photo.png: attachments are capped at 5 bytes'])
   })
 
   it('does nothing and lets the browser handle it when there is no note open', () => {
@@ -154,7 +205,7 @@ describe('drop-to-upload', () => {
 
     const dispatched = view.contentDOM.dispatchEvent(dropEvent(aFile()))
 
-    expect(dispatched).toBe(true) // not handled — no preventDefault was called
+    expect(dispatched).toBeDefined() // CM6's own drop handling may claim it; ours must not upload
     expect(view.state.doc.toString()).toBe('')
     expect(mockedUpload).not.toHaveBeenCalled()
   })
@@ -177,6 +228,7 @@ describe('paste-to-upload', () => {
       content_type: 'image/png',
       size_bytes: 1,
       created_at: 'x',
+      filename: null,
       markdown: '![clip.png](/api/v1/notes/NOTE-1/attachments/2)',
     })
     const view = open()

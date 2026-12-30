@@ -101,6 +101,27 @@ def test_note_list_forwards_cursor_and_limit_next_to_q(answering) -> None:
     assert dict(seen[0].url.params) == {"q": "reading", "cursor": "abc", "limit": "5"}
 
 
+@pytest.mark.parametrize("verb", [["note", "list"], ["note", "trash"]])
+@pytest.mark.parametrize(
+    ("flags", "params"),
+    [(["--workspace", "4"], {"workspace_id": "4"}), (["--personal"], {"workspace_id": "personal"})],
+)
+def test_list_reads_forward_the_container_filter(verb, flags, params, answering) -> None:
+    """KAY-175: ``--workspace ID`` / ``--personal`` reach the wire as ``?workspace_id=``."""
+    seen = answering(200, NOTES)
+
+    assert main([*verb, *flags]) == 0
+    assert dict(seen[0].url.params) == params
+
+
+@pytest.mark.parametrize("verb", [["note", "list"], ["note", "trash"]])
+def test_the_container_filter_flags_are_exclusive(verb, answering) -> None:
+    seen = answering(200, NOTES)
+
+    assert main([*verb, "--workspace", "4", "--personal"]) == 2
+    assert seen == []
+
+
 def test_note_list_prints_the_next_cursor_when_there_is_one(capsys, answering) -> None:
     answering(200, {**NOTES, "next_cursor": "abc"})
     main(["note", "list", "--limit", "1", "--format", "json"])
@@ -284,8 +305,8 @@ def test_the_two_dispatch_tables_are_disjoint() -> None:
 
 def test_the_published_verb_set_is_pinned() -> None:
     """SLICES §V2b step 6's list plus §V5 step 6's two plus R12's four (KAN-1060..1063) plus
-    R18's four (KAN-1198) plus R20's three (KAN-1743), written out so that adding a verb is a
-    visible edit here.
+    R18's four (KAN-1198) plus R20's three (KAN-1743) plus KAY-175's ten, written out so that
+    adding a verb is a visible edit here.
 
     The same discipline as `kaya-client`'s pin on ``CLI_FORMATS``: a verb reaching a shell is a
     published contract, and the way one arrives unnoticed is as a side effect of a refactor that
@@ -303,7 +324,11 @@ def test_the_published_verb_set_is_pinned() -> None:
         ("note", "delete"),
         ("note", "trash"),
         ("note", "restore"),
+        ("note", "restore-version"),
         ("note", "purge"),
+        ("note", "tree"),
+        ("note", "outline"),
+        ("note", "append"),
         ("note", "export"),
         ("note", "import"),
         ("config", "set"),
@@ -318,8 +343,23 @@ def test_the_published_verb_set_is_pinned() -> None:
         ("context", "print"),
         ("links", None),
         ("backlinks", None),
+        ("mentions", None),
+        ("attach", None),
+        ("attachments", None),
+        ("attachment-get", None),
+        ("attachment-delete", None),
         ("export-all", None),
         ("import-all", None),
+        ("workspaces", None),
+        ("workspace-get", None),
+        ("workspace-create", None),
+        ("workspace-delete", None),
+        ("members", None),
+        ("member-add", None),
+        ("member-role", None),
+        ("member-remove", None),
+        ("member-leave", None),
+        ("whoami", None),
     }
 
 

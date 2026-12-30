@@ -41,17 +41,21 @@ It is also the named place retry-with-backoff would land if KAN-666's measuremen
 a retry over a 21.8 s cold introspection makes an outage take a multiple of the timeout to report.
 """
 
+import mimetypes
+import re
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 from typing import Any
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, unquote, urlencode
 
 import httpx
 
+from kaya_client import sections
 from kaya_client.errors import RETRY_AFTER_KEY, ApiError, TransportError, UsageError
 from kaya_client.frontmatter import PATH_KEY, REF_KEY, TITLE_KEY, compose_document, parse_document
 from kaya_client.history import number_versions, unified_diff
 from kaya_client.payloads import Payload, Record
+from kaya_client.tree import one_level
 
 # --------------------------------------------------------------------------- the deadline
 #
@@ -198,8 +202,20 @@ TRASHED_NOUN = "trashed note"
 TRASH_COLUMNS = ("ref", "title", "path", "deleted_at")
 """KAY-139: the trash list's default human row: the note's, plus when it was trashed."""
 
+OUTLINE_NOUN = "heading"
+OUTLINE_ENVELOPE = "headings"
+OUTLINE_COLUMNS = ("line", "level", "heading")
+"""KAY-220: a note's heading map."""
+
+TREE_NOUN = "entry"
+TREE_ENVELOPE = "entries"
+TREE_COLUMNS = ("path", "kind", "ref", "notes")
+"""KAY-219: one level of the folder tree. A folder row has ``notes`` (its count), a note row
+``ref``."""
+
 LINKS_SEGMENT = "/links"
 BACKLINKS_SEGMENT = "/backlinks"
+MENTIONS_PATH = "/api/v1/mentions"
 """KAN-566's two sub-resources of a note, appended to ``_note_path``'s single encoded segment.
 
 Written as suffixes rather than as two more path templates so that every ref-taking method still
@@ -262,6 +278,20 @@ CONTENT_FIELDS = (TITLE_FIELD, BODY_FIELD, PATH_FIELD)
 
 WORKSPACE_ID_FIELD = "workspace_id"
 
+WORKSPACES_PATH = "/api/v1/workspaces"
+WORKSPACE_NOUN = "workspace"
+WORKSPACE_ENVELOPE = "workspaces"
+WORKSPACE_COLUMNS = ("id", "name", "role", "created_at", "updated_at")
+"""KAY-175: a workspace has no ref (ADR 0017), so ``id`` is its identity and leads the row. ``role``
+is the *caller's* own role in it. Every field is short and bounded, so there are no prose fields."""
+MEMBER_NOUN = "member"
+MEMBER_ENVELOPE = "members"
+MEMBER_COLUMNS = ("user_id", "email", "role", "created_at")
+MEMBER_SEGMENT = "/members"
+REMOVED_KEY = "removed"
+"""What a `204` from the member route renders as, one record like ``delete_note``'s: a script reads
+``.removed`` and a person sees a confirmation rather than silence."""
+
 FORMAT_FIELD = "format"
 """KAN-1816 (contract of KAN-1814): the optional boolean on `PATCH /notes/{ref}`. True makes the
 server format the body (the supplied one, else the stored one) and save once, under the same
@@ -271,8 +301,29 @@ FORMAT_CHECK_SEGMENT = "/format-check"
 FORMAT_CHECK_NOUN = "format check"
 FORMAT_CHECK_ENVELOPE = "format_checks"
 FORMAT_CHECK_COLUMNS = ("changed", "changed_lines")
-"""ADR 0017's request field, on `create_note` alone (it replaced ADR 0011's `team_id`).
-`NoteUpdate` gains no way to move a note between containers: that is a later card's own verb."""
+"""ADR 0017's request field. On `create_note` it picks the container; on `PATCH` (its amendment)
+it moves the note there, an explicit ``null`` meaning personal, so `update_note` sends it only when
+a caller names ``workspace_id`` or ``personal``."""
+ME_PATH = "/api/v1/me"
+ACCOUNT_NOUN = "account"
+ACCOUNT_ENVELOPE = "accounts"
+ACCOUNT_COLUMNS = ("user_id", "email")
+
+ATTACHMENT_NOUN = "attachment"
+ATTACHMENT_ENVELOPE = "attachments"
+ATTACHMENT_COLUMNS = ("id", "filename", "content_type", "size_bytes", "markdown")
+ATTACHMENT_SAVED_COLUMNS = ("id", "filename", "size_bytes", "file")
+ATTACHMENT_DELETED_COLUMNS = ("id", "deleted")
+ATTACHMENTS_SEGMENT = "/attachments"
+ATTACHMENTS_DIR = "_attachments"
+"""KAY-233: where `export_all` puts files, `<vault>/_attachments/<ref>/<id>-<filename>`. One folder
+per note ref, the id first so two files with one name never collide and import can map a file back
+to the `/attachments/<id>` reference in the body. The leading underscore keeps it out of the way in
+Obsidian, and `import_dir` never reads notes from it."""
+ATTACHMENTS_IMPORTED_KEY = "attachments_imported"
+ATTACHMENTS_FAILED_KEY = "attachments_failed"
+"""KAY-229: a note's files, `/api/v1/notes/{ref}/attachments`. `markdown` is the reference to paste
+into a body (an image or a link), built by the API so there is one writer of that string."""
 
 EXPORT_NOUN = "export"
 EXPORT_ENVELOPE = "exports"
@@ -294,6 +345,17 @@ is that same value: ``True`` only when `claim_note` succeeded, ``False`` when it
 or not a ref this route accepts) or never attempted (no ``kaya_ref`` to try). They are extra keys on
 an ordinary ``note`` entity, not a new noun, because the record this returns is a real note in every
 other respect and `note get <ref>` on it behaves identically."""
+
+
+def _container_filter(workspace_id: int | None, personal: bool) -> tuple[tuple[str, object], ...]:
+    """``?workspace_id=`` for a list read: the id, ``personal``, or nothing at all. Naming both is
+    a usage error here rather than a guess; the API owns what the value means (404 for a workspace
+    the caller is not in)."""
+    if workspace_id is not None and personal:
+        raise UsageError("name a workspace or personal, not both", arg=WORKSPACE_ID_FIELD)
+    if personal:
+        return ((WORKSPACE_ID_FIELD, "personal"),)
+    return ((WORKSPACE_ID_FIELD, workspace_id),) if workspace_id is not None else ()
 
 
 class KayaClient:
@@ -334,7 +396,13 @@ class KayaClient:
     # ---------------------------------------------------------------- verbs
 
     def list_notes(
-        self, q: str | None = None, *, cursor: str | None = None, limit: int | None = None
+        self,
+        q: str | None = None,
+        *,
+        workspace_id: int | None = None,
+        personal: bool = False,
+        cursor: str | None = None,
+        limit: int | None = None,
     ) -> Payload:
         """Every note the caller owns, newest first — or, with ``q``, the ones that match it.
 
@@ -362,10 +430,19 @@ class KayaClient:
         ``cursor`` and ``limit`` are forwarded verbatim and only when given, so a plain call is
         still the byte-identical request. The cursor is bound to ``q`` server-side, so pass the same
         ``q`` with it. Callers that need *every* note use ``every_note``.
+
+        ``workspace_id`` or ``personal=True`` (KAY-175) narrows to one container, sent as
+        ``?workspace_id=<id>|personal``; neither (the default) adds nothing, so the request is the
+        one it always was. The cursor is bound to the filter too, so pass the same one with it.
         """
         params = {
             name: value
-            for name, value in ((QUERY_PARAM, q), ("cursor", cursor), ("limit", limit))
+            for name, value in (
+                (QUERY_PARAM, q),
+                *_container_filter(workspace_id, personal),
+                ("cursor", cursor),
+                ("limit", limit),
+            )
             if value is not None
         }
         path = f"{NOTES_PATH}?{urlencode(params)}" if params else NOTES_PATH
@@ -378,17 +455,35 @@ class KayaClient:
             prose_fields=NOTE_PROSE_FIELDS,
         ).with_next_cursor(body.get("next_cursor"))
 
-    def every_note(self, q: str | None = None) -> list[Record]:
+    def every_note(
+        self, q: str | None = None, *, workspace_id: int | None = None, personal: bool = False
+    ) -> list[Record]:
         """Every note, by following ``next_cursor`` in pages of ``MAX_PAGE``: for the callers whose
-        job is the whole corpus (``export_all``), not for a human or agent read."""
+        job is the whole corpus (``export_all``, ``note_tree``), not for a human or agent read."""
         notes: list[Record] = []
         cursor = None
         while True:
-            page = self.list_notes(q, cursor=cursor, limit=MAX_PAGE)
+            page = self.list_notes(
+                q, workspace_id=workspace_id, personal=personal, cursor=cursor, limit=MAX_PAGE
+            )
             notes.extend(page.records)
             cursor = page.next_cursor
             if cursor is None:
                 return notes
+
+    def note_tree(
+        self, path: str | None = None, *, workspace_id: int | None = None, personal: bool = False
+    ) -> Payload:
+        """One level of the folder tree (KAY-219): the folders directly under ``path`` (root when
+        omitted) with their note counts, then the notes filed there. Computed here from the note
+        list, since a folder is only a view of ``note.path`` (ADR 0008) and no endpoint exists."""
+        notes = self.every_note(workspace_id=workspace_id, personal=personal)
+        return Payload.collection(
+            noun=TREE_NOUN,
+            envelope_key=TREE_ENVELOPE,
+            records=one_level(notes, path),
+            columns=TREE_COLUMNS,
+        )
 
     def recent_notes(self, limit: int = RECENT_NOTES) -> Payload:
         """The caller's most recently updated notes, at most ``limit`` of them — bare `kaya`.
@@ -408,8 +503,11 @@ class KayaClient:
         """
         return self.list_notes(limit=max(limit, 1)).limited_to(limit).with_next_cursor(None)
 
-    def get_note(self, ref: str) -> Payload:
+    def get_note(self, ref: str, *, section: str | None = None) -> Payload:
         """One note, addressed as ``NOTE-12``, ``note-12`` or bare ``12``.
+
+        ``section`` (KAY-220) narrows ``body`` to that heading's section (heading line included),
+        cut here from the one note this reads. An unknown heading is a ``UsageError``.
 
         The identifier reaches the API **unchanged in meaning**. ADR 0008 puts every spelling of a
         ref through one resolver in `backend/app/api/refs.py`, so a missing note is the same `404`
@@ -422,7 +520,75 @@ class KayaClient:
         inherited the fix instead of re-deriving it.
         """
         body = self._request("GET", self._note_path(ref))
+        if section is not None:
+            body = {**body, "body": sections.read_section(ref, body.get("body", ""), section)}
         return self._note(body)
+
+    def note_outline(self, ref: str) -> Payload:
+        """The heading map of one note (KAY-220): ``level``, ``heading`` and ``line`` per heading,
+        so a caller can read one section with ``get_note(section=...)`` instead of the page."""
+        body = self._request("GET", self._note_path(ref))
+        records = [
+            {"line": h.line, "level": h.level, "heading": h.text}
+            for h in sections.outline(body.get("body", ""))
+        ]
+        return Payload.collection(
+            noun=OUTLINE_NOUN,
+            envelope_key=OUTLINE_ENVELOPE,
+            records=records,
+            columns=OUTLINE_COLUMNS,
+        )
+
+    def edit_section(
+        self,
+        ref: str,
+        section: str,
+        text: str,
+        *,
+        if_updated_at: str | None = None,
+        format: bool = False,  # noqa: A002 - the wire field's own name
+    ) -> Payload:
+        """Replace one section's content (its heading stays): a read, then one body ``PATCH``."""
+        return self._edit_body(
+            ref,
+            lambda body: sections.replace_section(ref, body, section, text),
+            if_updated_at,
+            format,
+        )
+
+    def append_to_note(
+        self,
+        ref: str,
+        text: str,
+        *,
+        section: str | None = None,
+        if_updated_at: str | None = None,
+        format: bool = False,  # noqa: A002 - the wire field's own name
+    ) -> Payload:
+        """Append ``text`` to the end of a section, or of the note when ``section`` is ``None``."""
+        return self._edit_body(
+            ref,
+            lambda body: sections.append_to_section(ref, body, section, text),
+            if_updated_at,
+            format,
+        )
+
+    def _edit_body(
+        self,
+        ref: str,
+        change: Callable[[str], str],
+        if_updated_at: str | None,
+        format: bool,  # noqa: A002 - the wire field's own name
+    ) -> Payload:
+        """A read-modify-write of the body (KAY-220). Unlike ``update_note`` this *does* fetch the
+        precondition: the new body is derived from what was just read, so it is only correct against
+        that version. The caller's own ``if_updated_at`` wins when given (a stale one is the usual
+        ADR 0009 `409`); otherwise the read's ``updated_at`` closes the read-to-write window."""
+        current = self._request("GET", self._note_path(ref))
+        guard = if_updated_at if if_updated_at is not None else current.get("updated_at")
+        return self.update_note(
+            ref, body=change(current.get("body", "")), if_updated_at=guard, format=format
+        )
 
     def create_note(
         self,
@@ -466,11 +632,18 @@ class KayaClient:
         title: str | None = None,
         body: str | None = None,
         path: str | None = None,
+        workspace_id: int | None = None,
+        personal: bool = False,
         if_updated_at: str | None = None,
         format: bool = False,  # noqa: A002 - the wire field's own name (KAN-1814)
         format_hint: bool = False,
     ) -> Payload:
         """``PATCH /api/v1/notes/{ref}``. Omitted fields are left alone; the note comes back whole.
+
+        ``workspace_id`` moves the note into that workspace and ``personal=True`` back to the
+        caller's personal space (ADR 0017's amendment: `MANAGE` on the source, `WRITE` on the
+        destination, enforced by the API). Both at once is a ``UsageError``. Neither is the default
+        and sends no container at all.
 
         **``format=True`` (KAN-1816) is explicit and never implied.** The server formats the body
         (the one supplied, or the stored one) and saves once under the same guard. Without it a
@@ -500,6 +673,11 @@ class KayaClient:
         ADR 0009 exists for — a human or an agent editing a note somebody else changed an hour ago.
         """
         changes = self._content(title, body, path, required=False)
+        if workspace_id is not None and personal:
+            raise UsageError("name a workspace or personal, not both", arg=WORKSPACE_ID_FIELD)
+        moving = workspace_id is not None or personal
+        if moving:
+            changes[WORKSPACE_ID_FIELD] = workspace_id
         if not changes and not format:
             raise UsageError(
                 f"nothing to change — name at least one of {', '.join(CONTENT_FIELDS)}",
@@ -572,7 +750,14 @@ class KayaClient:
             return saved
         return saved.with_format_hint(lines)
 
-    def move_note(self, ref: str, path: str) -> Payload:
+    def move_note(
+        self,
+        ref: str,
+        path: str | None = None,
+        *,
+        workspace_id: int | None = None,
+        personal: bool = False,
+    ) -> Payload:
         """Move a note to ``path``. **The same request ``update_note`` makes**, deliberately.
 
         ADR 0008: moving a note *is* a `PATCH` to one column, with no link rewriting and no separate
@@ -590,7 +775,7 @@ class KayaClient:
         one here would be offering a flag that silently does nothing, which is worse than not
         offering it: a caller who sent it would believe they had a guarantee they do not have.
         """
-        return self.update_note(ref, path=path)
+        return self.update_note(ref, path=path, workspace_id=workspace_id, personal=personal)
 
     def delete_note(self, ref: str) -> Payload:
         """``DELETE /api/v1/notes/{ref}``: **moves the note to the trash** since KAY-139
@@ -618,12 +803,20 @@ class KayaClient:
             prose_fields=NOTE_PROSE_FIELDS,
         )
 
-    def list_trash(self, *, cursor: str | None = None, limit: int | None = None) -> Payload:
+    def list_trash(
+        self,
+        *,
+        workspace_id: int | None = None,
+        personal: bool = False,
+        cursor: str | None = None,
+        limit: int | None = None,
+    ) -> Payload:
         """``GET /api/v1/notes/trash``: one page of trashed notes, newest-trashed first, with
         ``deleted_at`` in the row. Paged exactly like ``list_notes`` (``next_cursor`` on the
         payload). The noun is ``trashed note`` so ``hints`` (keyed on ``note``) offers nothing: a
-        trashed note cannot be ``note get``-ed."""
-        pairs = (("cursor", cursor), ("limit", limit))
+        trashed note cannot be ``note get``-ed. ``workspace_id``/``personal`` narrow it as on
+        ``list_notes``."""
+        pairs = (*_container_filter(workspace_id, personal), ("cursor", cursor), ("limit", limit))
         params = {name: value for name, value in pairs if value is not None}
         path = f"{NOTES_PATH}{TRASH_SEGMENT}" + (f"?{urlencode(params)}" if params else "")
         body = self._request("GET", path)
@@ -717,6 +910,23 @@ class KayaClient:
             prose_fields=NOTE_PROSE_FIELDS,
         )
 
+    def mentions(self, target: str) -> Payload:
+        """``GET /api/v1/mentions/{target}`` — the notes whose body cites a Pandan card or epic
+        (``KAN-12``, ``EPIC-3``; KAY-217, ADR 0021).
+
+        A note collection like ``backlinks``, answered from kaya's own tables with no pandan call.
+        ``target`` is sent as one encoded path segment and judged by the API (``422
+        invalid_card_ref``), so there is still exactly one parser of what a card ref is.
+        """
+        body = self._request("GET", f"{MENTIONS_PATH}/{quote(target, safe='')}")
+        return Payload.collection(
+            noun=NOTE_NOUN,
+            envelope_key=NOTE_ENVELOPE,
+            records=body.get(NOTE_ENVELOPE, []),
+            columns=NOTE_LIST_COLUMNS,
+            prose_fields=NOTE_PROSE_FIELDS,
+        )
+
     def history(self, ref: str) -> Payload:
         """``GET /api/v1/notes/{ref}/versions`` — every version of a note's body, newest first.
 
@@ -772,9 +982,106 @@ class KayaClient:
             prose_fields=DIFF_PROSE_FIELDS,
         )
 
+    def restore_version(
+        self, ref: str, version: int, *, if_updated_at: str | None = None
+    ) -> Payload:
+        """Put an earlier body back (KAY-221): ``update_note(body=<that version's body>)``, so the
+        server records the restore as a *new* version and history stays append-only. ``version`` is
+        ``note history``'s oldest-first ordinal. The title and path are not versioned and are left
+        alone. ``if_updated_at`` is ADR 0009's opt-in guard, as on any body write."""
+        by_number = {r["version"]: r for r in number_versions(self._versions(ref))}
+        if version not in by_number:
+            raise UsageError(
+                f"{ref} has no version {version} (it has {len(by_number)}); "
+                "run `kaya note history`",
+                arg="version",
+            )
+        return self.update_note(
+            ref, body=by_number[version]["body"], if_updated_at=if_updated_at
+        )
+
     def _versions(self, ref: str) -> list[Any]:
         body = self._request("GET", f"{self._note_path(ref)}{VERSIONS_SEGMENT}")
         return list(body.get(VERSION_ENVELOPE, []))
+
+    # ------------------------------------------------------------ attachments (KAY-229)
+
+    def attach_file(self, ref: str, source: str | Path, *, name: str | None = None) -> Payload:
+        """``POST /api/v1/notes/{ref}/attachments``: upload one file and report the markdown
+        reference to put in the note (``kaya note edit --append`` does the putting; this never
+        touches the body). The size cap, the type allowlist and the WRITE check are the API's."""
+        path = Path(source)
+        try:
+            data = path.read_bytes()
+        except OSError as exc:
+            raise UsageError(f"cannot read {path}: {exc.strerror}", arg="file") from exc
+        content_type = mimetypes.guess_type(name or path.name)[0] or "application/octet-stream"
+        record = self._request(
+            "POST",
+            self._attachments_path(ref),
+            files={"file": (name or path.name, data, content_type)},
+        )
+        return self._attachment(record)
+
+    def list_attachments(self, ref: str) -> Payload:
+        """``GET /api/v1/notes/{ref}/attachments``: the note's files, oldest first."""
+        records = self._request("GET", self._attachments_path(ref))
+        return Payload.collection(
+            noun=ATTACHMENT_NOUN,
+            envelope_key=ATTACHMENT_ENVELOPE,
+            records=records if isinstance(records, list) else [],
+            columns=ATTACHMENT_COLUMNS,
+        )
+
+    def download_attachment(
+        self, ref: str, attachment_id: int, destination: str | Path | None = None
+    ) -> Payload:
+        """``GET /api/v1/notes/{ref}/attachments/{id}``: the bytes into a file, named from the
+        API's ``Content-Disposition`` unless ``destination`` says otherwise (never a path from the
+        server: only its basename is used)."""
+        response = self._request(
+            "GET", f"{self._attachments_path(ref)}/{int(attachment_id)}", raw=True
+        )
+        target = (
+            Path(destination)
+            if destination is not None
+            else Path(_disposition_name(response) or f"attachment-{int(attachment_id)}")
+        )
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(response.content)
+        return Payload.entity(
+            noun=ATTACHMENT_NOUN,
+            envelope_key=ATTACHMENT_ENVELOPE,
+            record={
+                "id": int(attachment_id),
+                "filename": target.name,
+                "size_bytes": len(response.content),
+                "file": str(target),
+            },
+            columns=ATTACHMENT_SAVED_COLUMNS,
+        )
+
+    def delete_attachment(self, ref: str, attachment_id: int) -> Payload:
+        """``DELETE /api/v1/notes/{ref}/attachments/{id}``: the file, not the links to it."""
+        self._request("DELETE", f"{self._attachments_path(ref)}/{int(attachment_id)}")
+        return Payload.entity(
+            noun=ATTACHMENT_NOUN,
+            envelope_key=ATTACHMENT_ENVELOPE,
+            record={"id": int(attachment_id), "deleted": True},
+            columns=ATTACHMENT_DELETED_COLUMNS,
+        )
+
+    def _attachments_path(self, ref: str) -> str:
+        return f"{self._note_path(ref)}{ATTACHMENTS_SEGMENT}"
+
+    @staticmethod
+    def _attachment(record: Any) -> Payload:
+        return Payload.entity(
+            noun=ATTACHMENT_NOUN,
+            envelope_key=ATTACHMENT_ENVELOPE,
+            record=record,
+            columns=ATTACHMENT_COLUMNS,
+        )
 
     # --------------------------------------------------------- export / import (R12)
 
@@ -826,6 +1133,7 @@ class KayaClient:
             target = root.joinpath(*relative.parts)
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(compose_document(note), encoding="utf-8")
+            self._export_attachments(note, root)
             written.append(
                 {
                     "ref": note["ref"],
@@ -840,6 +1148,23 @@ class KayaClient:
             records=written,
             columns=EXPORT_COLUMNS,
         )
+
+    def _export_attachments(self, note: dict[str, Any], root: Path) -> None:
+        """Write the files of a note whose body references any into ``_attachments/<ref>/``.
+
+        Only a body that mentions ``/attachments/`` costs the extra requests; a file nothing links
+        to is not exported. The body itself stays verbatim (R12), so its references still name the
+        API path, and `import_dir` maps them back through the ``<id>-`` file prefix."""
+        if f"{ATTACHMENTS_SEGMENT}/" not in (note.get("body") or ""):
+            return
+        for row in self.list_attachments(note["ref"]).records:
+            response = self._request(
+                "GET", f"{self._attachments_path(note['ref'])}/{int(row['id'])}", raw=True
+            )
+            name = _safe_filename(row.get("filename")) or "attachment"
+            target = root / ATTACHMENTS_DIR / note["ref"] / f"{int(row['id'])}-{name}"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(response.content)
 
     def claim_note(
         self,
@@ -906,12 +1231,16 @@ class KayaClient:
             raise UsageError(f"{directory}: not a directory", arg=str(directory))
 
         created = []
-        candidates = (p for p in root.rglob("*.md") if p.is_file())
+        candidates = (
+            p
+            for p in root.rglob("*.md")
+            if p.is_file() and p.relative_to(root).parts[0] != ATTACHMENTS_DIR
+        )
         for file in sorted(candidates):
             text = _read_text(file, arg=str(file))
             fallback_path = file.relative_to(root).as_posix()
             payload = self._import_document(
-                text, fallback_title=file.stem, fallback_path=fallback_path
+                text, fallback_title=file.stem, fallback_path=fallback_path, vault=root
             )
             created.append(dict(payload.record))
 
@@ -923,7 +1252,9 @@ class KayaClient:
             prose_fields=NOTE_PROSE_FIELDS,
         )
 
-    def _import_document(self, text: str, *, fallback_title: str, fallback_path: str) -> Payload:
+    def _import_document(
+        self, text: str, *, fallback_title: str, fallback_path: str, vault: Path | None = None
+    ) -> Payload:
         """The shared half of `import_note` and `import_dir`: parse, claim-or-create, annotate.
 
         **The ref-preservation decision, in one place.** A file's ``kaya_ref`` — kaya's own export
@@ -977,6 +1308,8 @@ class KayaClient:
             created = self.create_note(title, body=document.body, path=path or None)
 
         record = dict(created.record)
+        if vault is not None and original_ref:
+            self._import_attachments(record, original_ref.strip(), document.body, vault)
         record[IMPORTED_FROM_REF_KEY] = original_ref
         record[REF_REUSED_KEY] = bool(
             original_ref and str(record["ref"]).lower() == original_ref.strip().lower()
@@ -987,6 +1320,171 @@ class KayaClient:
             record=record,
             columns=NOTE_COLUMNS,
             prose_fields=NOTE_PROSE_FIELDS,
+        )
+
+    def _import_attachments(
+        self, record: dict[str, Any], original_ref: str, body: str, vault: Path
+    ) -> None:
+        """Upload ``_attachments/<original_ref>/<id>-<name>`` files to the note just created, then
+        point the body's ``/notes/<old ref>/attachments/<old id>`` references at the new ones.
+
+        A file the API refuses (type, size) is counted in ``attachments_failed`` and its reference
+        is left as it was; it does not stop the import. The body is only patched when at least one
+        reference changed."""
+        folder = vault / ATTACHMENTS_DIR / original_ref
+        if not folder.is_dir():
+            return
+        new_ref = str(record["ref"])
+        imported = failed = 0
+        updated = body
+        for file in sorted(folder.iterdir()):
+            old_id, _, name = file.name.partition("-")
+            if not file.is_file() or not old_id.isdigit() or not name:
+                continue
+            try:
+                uploaded = self.attach_file(new_ref, file, name=name)
+            except (ApiError, UsageError):
+                failed += 1
+                continue
+            imported += 1
+            updated = re.sub(
+                rf"/notes/{re.escape(original_ref)}/attachments/{old_id}(?!\d)",
+                f"/notes/{new_ref}/attachments/{uploaded.record['id']}",
+                updated,
+            )
+        if imported and updated != body:
+            record.update(self.update_note(new_ref, body=updated).record)
+        if imported or failed:
+            record[ATTACHMENTS_IMPORTED_KEY] = imported
+            record[ATTACHMENTS_FAILED_KEY] = failed
+
+    # ------------------------------------------------------------ workspaces (KAY-175, ADR 0017)
+
+    def list_workspaces(self) -> Payload:
+        """``GET /api/v1/workspaces``: the workspaces the caller belongs to, each with their role.
+
+        The route answers a bare JSON array rather than an envelope, so the records are the body.
+        """
+        return self._workspaces(self._request("GET", WORKSPACES_PATH))
+
+    def get_workspace(self, workspace_id: int) -> Payload:
+        """``GET /api/v1/workspaces/{id}``. A non-member gets the API's `404`, not a `403`."""
+        return self._workspace(self._request("GET", self._workspace_path(workspace_id)))
+
+    def create_workspace(self, name: str) -> Payload:
+        """``POST /api/v1/workspaces``: the caller becomes its first ``owner``."""
+        return self._workspace(self._request("POST", WORKSPACES_PATH, {"name": name}))
+
+    def delete_workspace(self, workspace_id: int) -> Payload:
+        """``DELETE /api/v1/workspaces/{id}``: `409` while it still holds notes."""
+        self._request("DELETE", self._workspace_path(workspace_id))
+        return Payload.entity(
+            noun=WORKSPACE_NOUN,
+            envelope_key=WORKSPACE_ENVELOPE,
+            record={"id": workspace_id, DELETED_KEY: True},
+            columns=("id", DELETED_KEY),
+        )
+
+    def list_members(self, workspace_id: int) -> Payload:
+        """``GET /api/v1/workspaces/{id}/members``."""
+        return self._members(self._request("GET", self._members_path(workspace_id)))
+
+    def add_member(
+        self,
+        workspace_id: int,
+        role: str,
+        *,
+        email: str | None = None,
+        user_id: str | None = None,
+    ) -> Payload:
+        """``POST .../members``. Exactly one of ``email`` and ``user_id``, as the API demands.
+
+        Refused here as a ``UsageError`` rather than sent, because the API's own `422` for "both or
+        neither" is the same answer a round trip later; the role is the API's to validate.
+        """
+        if (email is None) == (user_id is None):
+            raise UsageError("give exactly one of an email and a user id", arg="email")
+        who = {"email": email} if email is not None else {"user_id": user_id}
+        return self._member(
+            self._request("POST", self._members_path(workspace_id), {**who, "role": role})
+        )
+
+    def set_member_role(self, workspace_id: int, user_id: str, role: str) -> Payload:
+        """``PATCH .../members/{user}``: `409` if it would demote the last owner."""
+        return self._member(
+            self._request("PATCH", self._member_path(workspace_id, user_id), {"role": role})
+        )
+
+    def whoami(self) -> Payload:
+        """``GET /api/v1/me``: the caller's account id and email."""
+        return Payload.entity(
+            noun=ACCOUNT_NOUN,
+            envelope_key=ACCOUNT_ENVELOPE,
+            record=self._request("GET", ME_PATH),
+            columns=ACCOUNT_COLUMNS,
+        )
+
+    def leave_workspace(self, workspace_id: int) -> Payload:
+        """Remove the caller's own membership: ``whoami`` then ``remove_member``. The API answers
+        `409` when the caller is the workspace's last owner, which is the refusal to surface."""
+        me = self._request("GET", ME_PATH)
+        return self.remove_member(workspace_id, str(me["user_id"]))
+
+    def remove_member(self, workspace_id: int, user_id: str) -> Payload:
+        """``DELETE .../members/{user}``. Anyone may remove themselves (leave, see
+        ``leave_workspace``); another member needs the owner role."""
+        self._request("DELETE", self._member_path(workspace_id, user_id))
+        return Payload.entity(
+            noun=MEMBER_NOUN,
+            envelope_key=MEMBER_ENVELOPE,
+            record={"workspace_id": workspace_id, "user_id": user_id, REMOVED_KEY: True},
+            columns=("workspace_id", "user_id", REMOVED_KEY),
+        )
+
+    @staticmethod
+    def _workspace_path(workspace_id: int) -> str:
+        return f"{WORKSPACES_PATH}/{quote(str(workspace_id), safe='')}"
+
+    def _members_path(self, workspace_id: int) -> str:
+        return f"{self._workspace_path(workspace_id)}{MEMBER_SEGMENT}"
+
+    def _member_path(self, workspace_id: int, user_id: str) -> str:
+        return f"{self._members_path(workspace_id)}/{quote(user_id, safe='')}"
+
+    @staticmethod
+    def _workspaces(records: Any) -> Payload:
+        return Payload.collection(
+            noun=WORKSPACE_NOUN,
+            envelope_key=WORKSPACE_ENVELOPE,
+            records=records,
+            columns=WORKSPACE_COLUMNS[:3],
+        )
+
+    @staticmethod
+    def _workspace(record: Any) -> Payload:
+        return Payload.entity(
+            noun=WORKSPACE_NOUN,
+            envelope_key=WORKSPACE_ENVELOPE,
+            record=record,
+            columns=WORKSPACE_COLUMNS,
+        )
+
+    @staticmethod
+    def _members(records: Any) -> Payload:
+        return Payload.collection(
+            noun=MEMBER_NOUN,
+            envelope_key=MEMBER_ENVELOPE,
+            records=records,
+            columns=MEMBER_COLUMNS[:3],
+        )
+
+    @staticmethod
+    def _member(record: Any) -> Payload:
+        return Payload.entity(
+            noun=MEMBER_NOUN,
+            envelope_key=MEMBER_ENVELOPE,
+            record=record,
+            columns=MEMBER_COLUMNS,
         )
 
     # ------------------------------------------------------------ note plumbing
@@ -1044,7 +1542,15 @@ class KayaClient:
 
     # ------------------------------------------------------------- transport
 
-    def _request(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+    def _request(
+        self,
+        method: str,
+        path: str,
+        body: dict[str, Any] | None = None,
+        *,
+        files: dict[str, Any] | None = None,
+        raw: bool = False,
+    ) -> Any:
         """One request, one place. Every failure leaves here as a ``KayaError``.
 
         **This is the seam KAN-666's fallback would use.** If splitting the backend's introspection
@@ -1060,7 +1566,7 @@ class KayaClient:
         and never put in an exception message; the same rule as the bearer, for the weaker but real
         reason that a note body is the user's prose.
         """
-        response = self._send(method, path, body)
+        response = self._send(method, path, body, files)
 
         # ADR 0016: a short-lived token expired. Renew once and replay. Safe for a write, unlike a
         # retry after a timeout: a `401` is refused before the route runs, so nothing was done the
@@ -1074,12 +1580,15 @@ class KayaClient:
             renewed = self._refresher(self._token)
             if renewed:
                 self._token = renewed
-                response = self._send(method, path, body)
+                response = self._send(method, path, body, files)
 
         if response.status_code >= 400:
             raise ApiError(
                 response.status_code, _with_retry_after(response, _error_payload(response))
             )
+
+        if raw:
+            return response
 
         if response.status_code == 204 or not response.content:
             return {}
@@ -1092,13 +1601,20 @@ class KayaClient:
             # string is printed.
             raise TransportError(f"{self._base_url} returned a body kaya could not read") from exc
 
-    def _send(self, method: str, path: str, body: dict[str, Any] | None) -> httpx.Response:
+    def _send(
+        self,
+        method: str,
+        path: str,
+        body: dict[str, Any] | None,
+        files: dict[str, Any] | None = None,
+    ) -> httpx.Response:
         try:
             return self._client.request(
                 method,
                 self._base_url + path,
                 headers={"Authorization": f"Bearer {self._token}"},
                 json=body,
+                files=files,
             )
         except httpx.HTTPError as exc:
             # `from exc` is safe: httpx puts the URL in its messages, never the headers. The same
@@ -1122,6 +1638,24 @@ class KayaClient:
 
     def __exit__(self, *_exc: object) -> None:
         self.close()
+
+
+def _safe_filename(name: Any) -> str:
+    """A display name reduced to a basename that is safe on a filesystem, or ``""``."""
+    base = str(name or "").replace("\\", "/").rsplit("/", 1)[-1].strip()
+    return "" if base in ("", ".", "..") else "".join(c for c in base if c.isprintable())
+
+
+def _disposition_name(response: httpx.Response) -> str | None:
+    """The basename in a ``Content-Disposition: ...; filename*=UTF-8''name`` header, or ``None``.
+    Only the last path segment is kept, so a server cannot steer the write out of the directory."""
+    header = response.headers.get("content-disposition", "")
+    marker = "filename*=UTF-8''"
+    if marker not in header:
+        return None
+    name = unquote(header.split(marker, 1)[1].split(";", 1)[0])
+    base = name.replace("\\", "/").rsplit("/", 1)[-1].strip()
+    return base if base not in ("", ".", "..") else None
 
 
 def _vault_relative_path(note: dict[str, Any]) -> PurePosixPath:

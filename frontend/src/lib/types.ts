@@ -13,6 +13,8 @@
  */
 
 /** One note. Every identifier in here is one the backend's ref resolver accepts back verbatim. */
+import type { MatchLine } from './search'
+
 export interface Note {
   ref: string
   id: number
@@ -29,6 +31,8 @@ export interface Note {
    * It also says what `path` is relative to: each container has its own folders.
    */
   workspace_id: number | null
+  /** Only on a search hit (`?q=`, KAY-205): the lines that matched, with the match offsets. */
+  context?: MatchLine[]
 }
 
 /** A note in the trash (`GET /api/v1/notes/trash`, KAY-139): a note plus when it was trashed. */
@@ -88,6 +92,8 @@ export interface GraphNode {
   ref: string
   title: string
   path: string
+  /** The container it lives in; `null` is personal. */
+  workspace_id?: number | null
 }
 
 /**
@@ -114,6 +120,8 @@ export interface NoteCreate {
   title: string
   body?: string
   path?: string
+  /** Create it in this workspace (ADR 0017); omitted, the note is personal. */
+  workspace_id?: number
 }
 
 /**
@@ -127,6 +135,9 @@ export interface NoteUpdate {
   title?: string
   body?: string
   path?: string
+  /** Move the note to this container (ADR 0017 amendment): a workspace id, or an explicit `null`
+   *  for personal. Omitted leaves it where it is, which is why `null` here is not the 422 case. */
+  workspace_id?: number | null
   /** The `updated_at` you read, echoed back verbatim. Omitting it is a plain overwrite. */
   if_updated_at?: string
   /**

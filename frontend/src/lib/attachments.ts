@@ -28,6 +28,8 @@ export interface AttachmentRead {
   content_type: string
   size_bytes: number
   created_at: string
+  /** The uploader's display name; `null` for an upload from before names were recorded. */
+  filename: string | null
   /** `![<filename>](/api/v1/notes/{ref}/attachments/{id})` — insert this verbatim at the cursor.
    *  A relative, same-origin path, never a direct R2 URL (see the module header). */
   markdown: string
@@ -125,6 +127,16 @@ export async function fetchAttachmentBlobUrl(
   attachmentId: number,
   options: FetchAttachmentOptions = {},
 ): Promise<string | null> {
+  const blob = await fetchAttachmentBlob(noteRef, attachmentId, options)
+  return blob === null ? null : URL.createObjectURL(blob)
+}
+
+/** The bytes themselves, with the same never-throws contract as {@link fetchAttachmentBlobUrl}. */
+export async function fetchAttachmentBlob(
+  noteRef: string,
+  attachmentId: number,
+  options: FetchAttachmentOptions = {},
+): Promise<Blob | null> {
   const bearer = authorization()
 
   const doFetch = options.fetchImpl ?? globalThis.fetch
@@ -138,11 +150,49 @@ export async function fetchAttachmentBlobUrl(
     if (!response.ok) {
       return null
     }
-    const blob = await response.blob()
-    return URL.createObjectURL(blob)
+    return await response.blob()
   } catch {
     return null
   }
+}
+
+/** `GET /api/v1/notes/{ref}/attachments`: the note's attachments, or `null` on any failure (a file
+ *  chip then simply shows no size). */
+export async function listAttachments(
+  noteRef: string,
+  options: FetchAttachmentOptions = {},
+): Promise<AttachmentRead[] | null> {
+  const bearer = authorization()
+  const doFetch = options.fetchImpl ?? globalThis.fetch
+  try {
+    const response = await doFetch(apiPath(`notes/${encodeURIComponent(noteRef)}/attachments`), {
+      headers: { Accept: 'application/json', ...(bearer === null ? {} : { Authorization: bearer }) },
+      signal: options.signal,
+      credentials: 'same-origin',
+    })
+    if (!response.ok) {
+      return null
+    }
+    const payload = await readJson(response)
+    return Array.isArray(payload) ? (payload as AttachmentRead[]) : null
+  } catch {
+    return null
+  }
+}
+
+/** A byte count as a short human string: `912 B`, `4.2 KB`, `1.5 MB`. */
+export function formatSize(bytes: number): string {
+  if (bytes < 1024) {
+    return `${bytes} B`
+  }
+  const units = ['KB', 'MB', 'GB']
+  let value = bytes / 1024
+  let unit = 0
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024
+    unit += 1
+  }
+  return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`
 }
 
 async function readJson(response: Response): Promise<unknown> {

@@ -46,8 +46,8 @@ for (const width of [320, 390, 600, 840, 1440]) {
     await page.goto('/')
     await expect(page.getByTestId('github-signin')).toBeVisible()
 
-    await expect(page.locator('.topbar .brand [data-testid="logo"]')).toBeVisible()
-    await expect(page.locator('.topbar .brand')).toContainText('kaya')
+    await expect(page.locator('.brand [data-testid="logo"]')).toBeVisible()
+    await expect(page.locator('.brand')).toContainText('kaya')
     // The landing's own, larger mark above the heading.
     await expect(page.locator('.hero [data-testid="logo"]')).toBeVisible()
 
@@ -65,8 +65,8 @@ for (const width of [390, 1440]) {
   }) => {
     await page.setViewportSize({ width, height: 800 })
     await page.goto('/')
-    await expect(page.locator('.topbar .brand [data-testid="logo"]')).toBeVisible()
-    await expect(page.locator('.topbar .brand')).toContainText('kaya')
+    await expect(page.locator('.brand [data-testid="logo"]')).toBeVisible()
+    await expect(page.locator('.brand')).toContainText('kaya')
 
     const { scrollWidth, innerWidth } = await page.evaluate(() => ({
       scrollWidth: document.documentElement.scrollWidth,

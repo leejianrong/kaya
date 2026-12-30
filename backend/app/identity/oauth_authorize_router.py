@@ -66,6 +66,7 @@ from app.identity.oauth_authorize_schemas import (
 from app.identity.oauth_client import InvalidClientMetadata, ResolvedClient, resolve_client
 from app.identity.pat import hash_token
 from app.identity.pat_schemas import TokenScope
+from app.identity.token_narrowing import require_memberships
 
 router = APIRouter(prefix="/auth", tags=["identity"])
 
@@ -203,6 +204,7 @@ def approve_authorize(
     if payload.resource != canonical_mcp_resource(request):
         return _flat_error("invalid_target", "resource is not this server's MCP endpoint")
 
+    require_memberships(db, user.id, payload)
     secret = get_settings().kaya_auth_secret
     code = generate_authorization_code()
     expires_at = datetime.now(UTC) + timedelta(seconds=AUTHORIZATION_CODE_TTL_SECONDS)
@@ -210,6 +212,8 @@ def approve_authorize(
         status=STATUS_APPROVED,
         user_id=user.id,
         requested_scope=payload.scope.value,
+        workspace_allow=payload.workspace_allow,
+        allow_personal=payload.allow_personal,
         client_id=payload.client_id,
         redirect_uri=payload.redirect_uri,
         code_challenge=payload.code_challenge,

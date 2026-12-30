@@ -15,6 +15,8 @@ interface Authorization {
   status: 'pending' | 'approved' | 'denied'
   requested_scope: string
   expires_at: string
+  workspace_allow?: number[] | null
+  allow_personal?: boolean
 }
 
 interface RegisteredClient {
@@ -28,6 +30,9 @@ const realFetch = globalThis.fetch
 let session: { id: string; email: string } | null
 let codes: Map<string, Authorization>
 let oauthClients: Map<string, RegisteredClient>
+/** The account's workspaces (ADR 0020); empty hides the picker, as for an account with none. */
+let workspaces: { id: number; name: string }[]
+let approveBodies: unknown[]
 
 const AUTHORIZE_PARAMS =
   'client_id=kaya_client_abc&redirect_uri=https%3A%2F%2Fclaude.ai%2Fcallback&' +
@@ -48,6 +53,8 @@ beforeEach(() => {
   session = null
   codes = new Map()
   oauthClients = new Map([['kaya_client_abc', { client_name: 'Claude.ai' }]])
+  workspaces = []
+  approveBodies = []
 
   globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
@@ -58,6 +65,9 @@ beforeEach(() => {
       return session === null
         ? jsonResponse(401, { error: { code: 'unauthorized', message: 'not authenticated' } })
         : jsonResponse(200, session)
+    }
+    if (url === '/api/v1/workspaces') {
+      return jsonResponse(200, workspaces)
     }
     if (url === '/auth/github/authorize') {
       return jsonResponse(200, {
@@ -78,6 +88,7 @@ beforeEach(() => {
     }
     if ((path === '/auth/authorize/approve' || path === '/auth/authorize/deny') && method === 'POST') {
       const body = JSON.parse(init?.body as string) as { redirect_uri: string; state: string | null }
+      approveBodies.push(body)
       const outcome = path.endsWith('approve') ? 'code=a-fresh-code' : 'error=access_denied'
       const state = body.state !== null ? `&state=${body.state}` : ''
       return jsonResponse(200, { redirect_to: `${body.redirect_uri}?${outcome}${state}` })
@@ -93,6 +104,7 @@ beforeEach(() => {
         })
       }
       if (action === 'approve') {
+        approveBodies.push(init?.body === undefined ? null : JSON.parse(init.body as string))
         found.status = 'approved'
       } else if (action === 'deny') {
         found.status = 'denied'
@@ -308,5 +320,94 @@ describe('authorize mode with an incomplete query string', () => {
       .mocked(globalThis.fetch)
       .mock.calls.some(([input]) => String(input).startsWith('/auth/authorize/info'))
     expect(calledAuthorizeInfo).toBe(false)
+  })
+})
+
+describe('the workspace picker (ADR 0020, KAY-176)', () => {
+  beforeEach(() => {
+    session = { id: 'alice-id', email: 'alice@example.com' }
+    window.history.pushState({}, '', '/device?user_code=WDJB-MJHT')
+    workspaces = [
+      { id: 7, name: 'Platform' },
+      { id: 9, name: 'Design' },
+    ]
+    codes.set('WDJB-MJHT', {
+      user_code: 'WDJB-MJHT',
+      status: 'pending',
+      requested_scope: 'write',
+      expires_at: '2026-09-26T12:00:00Z',
+    })
+  })
+
+  function click(testid: string): void {
+    host.querySelector<HTMLElement>(`[data-testid="${testid}"]`)!.click()
+    flushSync()
+  }
+
+  it('is hidden for an account with no workspaces, and approval sends no narrowing', async () => {
+    workspaces = []
+    render()
+    await until(() => host.querySelector('[data-testid="approve"]') !== null, 'approve')
+
+    expect(host.querySelector('[data-testid="workspace-picker"]')).toBeNull()
+    click('approve')
+    await until(() => approveBodies.length === 1, 'approve call')
+    expect(approveBodies[0]).toBeNull()
+  })
+
+  it('approving untouched sends the unnarrowed choice', async () => {
+    render()
+    await until(() => host.querySelector('[data-testid="workspace-picker"]') !== null, 'picker')
+
+    click('approve')
+    await until(() => approveBodies.length === 1, 'approve call')
+    expect(approveBodies[0]).toEqual({ workspace_allow: null, allow_personal: true })
+  })
+
+  it('narrows to the workspaces the person ticks, and can drop personal notes', async () => {
+    render()
+    await until(() => host.querySelector('[data-testid="reach-only"]') !== null, 'picker')
+
+    click('reach-only')
+    click('reach-personal')
+    click('reach-workspace-9')
+    click('approve')
+
+    await until(() => approveBodies.length === 1, 'approve call')
+    expect(approveBodies[0]).toEqual({ workspace_allow: [9], allow_personal: false })
+  })
+
+  it('pre-selects what the CLI asked for', async () => {
+    codes.set('WDJB-MJHT', {
+      user_code: 'WDJB-MJHT',
+      status: 'pending',
+      requested_scope: 'write',
+      expires_at: '2026-09-26T12:00:00Z',
+      workspace_allow: [7],
+      allow_personal: false,
+    })
+    render()
+    await until(() => host.querySelector('[data-testid="reach-workspace-7"]') !== null, 'picker')
+
+    expect(host.querySelector<HTMLInputElement>('[data-testid="reach-workspace-7"]')!.checked).toBe(
+      true,
+    )
+    expect(host.querySelector<HTMLInputElement>('[data-testid="reach-workspace-9"]')!.checked).toBe(
+      false,
+    )
+    expect(host.querySelector<HTMLInputElement>('[data-testid="reach-personal"]')!.checked).toBe(
+      false,
+    )
+  })
+
+  it('will not approve a choice that would reach nothing', async () => {
+    render()
+    await until(() => host.querySelector('[data-testid="reach-only"]') !== null, 'picker')
+
+    click('reach-only')
+    click('reach-personal')
+
+    expect(host.querySelector('[data-testid="reach-nothing"]')).not.toBeNull()
+    expect(host.querySelector<HTMLButtonElement>('[data-testid="approve"]')!.disabled).toBe(true)
   })
 })
