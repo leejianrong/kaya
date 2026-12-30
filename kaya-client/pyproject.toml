@@ -103,7 +103,10 @@ name = "kaya-client"
 # 0.23.0 — KAY-140: `list_notes(cursor=, limit=)` returns one page with `Payload.next_cursor`; the new
 # `every_note()` follows it (used by `export_all`); `recent_notes` asks for just `limit` rows.
 # 0.24.0 — KAY-139: `delete_note` trashes; new `list_trash`, `restore_note`, `purge_note`.
-version = "0.24.0"
+# 0.25.0 — KAY-175 (ADR 0017): `list_workspaces`, `get_workspace`, `create_workspace`,
+# `delete_workspace`, `list_members`, `add_member`, `set_member_role`, `remove_member`. Additive
+# but behavioural (new request paths and payloads), so a minor bump.
+version = "0.25.0"
 description = "The shared core for kaya: the API client and the one payload-shaping seam"
 readme = "README.md"
 license = "Apache-2.0"
