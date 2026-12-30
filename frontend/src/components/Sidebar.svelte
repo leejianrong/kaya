@@ -49,6 +49,7 @@
     onmove = async () => ({ ok: false, message: '' }),
     onrenamenote = async () => ({ ok: false, message: '' }),
     onrenamefolder = async () => ({ ok: false, message: '' }),
+    onmovetoworkspace,
     onnewfolder = () => {},
   }: {
     notes: Note[]
@@ -75,6 +76,9 @@
     onrenamenote?: (note: Note, title: string) => Promise<Outcome>
     /** Rename (or move) a folder: `POST /notes/move-folder`, or local for a placeholder. */
     onrenamefolder?: (from: string, to: string) => Promise<Outcome>
+    /** KAY-175: present only when the caller may move notes out of this container; asks for the
+     *  confirm dialog, which is `App`'s. */
+    onmovetoworkspace?: (note: Note) => void
     /** A validated new folder path; `App` records it as a placeholder. */
     onnewfolder?: (folder: string) => void
   } = $props()
@@ -216,6 +220,9 @@
       return [
         { label: 'Move to…', keepOpen: true, run: () => showMoveTargets() },
         { label: 'Rename', run: () => startRename('note', target.ref) },
+        ...(onmovetoworkspace === undefined
+          ? []
+          : [{ label: 'Move to workspace…', run: () => onmovetoworkspace(target) }]),
       ]
     }
     const here = folderOf(target.path)
