@@ -173,11 +173,14 @@ def list_notes(
 
 
 @server.tool()
-def get_note(ref: str, fields: list[str] | None = None) -> dict[str, Any]:
+def get_note(
+    ref: str, fields: list[str] | None = None, section: str | None = None
+) -> dict[str, Any]:
     """Read one note, addressed as `NOTE-12`, `note-12` or `12` — every spelling resolves the same
-    way (ADR 0008), because the ref reaches the API untouched."""
+    way (ADR 0008), because the ref reaches the API untouched. `section` (a heading from
+    `note_outline`) returns only that section as the body."""
     try:
-        payload = tools.get_note(ref)
+        payload = tools.get_note(ref, section)
         return render(payload, fields=fields, text_limit=_text_limit(), fmt="data")
     except KayaError as failure:
         _fail(failure)
@@ -201,10 +204,17 @@ def edit_note(
     path: str | None = None,
     if_updated_at: str | None = None,
     format: bool = False,  # noqa: A002 - the wire field's own name (KAN-1814)
+    section: str | None = None,
+    append: str | None = None,
 ) -> dict[str, Any]:
     """Change a note; fields not named are left alone.
 
     `format=True` also formats the body in the same save; alone it is a format-only call.
+
+    To avoid rewriting a page: `section` (a heading from `note_outline`) with `body` replaces just
+    that section, heading kept; `append` adds text at the end of the note, or of `section`. An
+    unknown heading is an error and writes nothing. These take no title or path, and the write is
+    guarded by what was read unless you pass `if_updated_at`.
 
     `if_updated_at` is ADR 0009's precondition, opt-in exactly as `kaya note edit
     --if-updated-at` is: omit it for a plain overwrite, or echo back the `updated_at` an earlier
@@ -213,7 +223,14 @@ def edit_note(
     """
     try:
         payload = tools.edit_note(
-            ref, title=title, body=body, path=path, if_updated_at=if_updated_at, format=format
+            ref,
+            title=title,
+            body=body,
+            path=path,
+            if_updated_at=if_updated_at,
+            format=format,
+            section=section,
+            append=append,
         )
         return render(payload, text_limit=_text_limit(), fmt="data")
     except KayaError as failure:
@@ -323,6 +340,60 @@ def restore_note(ref: str) -> dict[str, Any]:
     """Take a trashed note out of the trash, whole, with its ref, links and history."""
     try:
         payload = tools.restore_note(ref)
+        return render(payload, text_limit=_text_limit(), fmt="data")
+    except KayaError as failure:
+        _fail(failure)
+
+
+@server.tool(annotations=ToolAnnotations(readOnlyHint=True))
+def note_outline(ref: str, fields: list[str] | None = None) -> dict[str, Any]:
+    """A note's heading map: `line`, `level` and `heading` for each heading. Read it before the
+    note, then `get_note(ref, section=...)` for the part you need."""
+    try:
+        payload = tools.note_outline(ref)
+        return render(payload, fields=fields, text_limit=_text_limit(), fmt="data")
+    except KayaError as failure:
+        _fail(failure)
+
+
+@server.tool(annotations=ToolAnnotations(readOnlyHint=True))
+def list_versions(ref: str, fields: list[str] | None = None) -> dict[str, Any]:
+    """A note's saved versions, newest first: `version` (oldest-first ordinal), `created_at` and
+    `actor` (who or which token wrote it). Bodies are left out unless you ask for
+    `fields=["version","body"]`; use `diff_version` to see what changed."""
+    try:
+        payload = tools.list_versions(ref)
+        # The payload's own default row (what `note history` prints), not every column it carries:
+        # a history of long bodies is the expensive read, so bodies are opt-in via `fields`.
+        shown = list(payload.columns) if fields is None else fields
+        return render(payload, fields=shown, text_limit=_text_limit(), fmt="data")
+    except KayaError as failure:
+        _fail(failure)
+
+
+@server.tool(annotations=ToolAnnotations(readOnlyHint=True))
+def diff_version(
+    ref: str,
+    from_version: int | None = None,
+    to_version: int | None = None,
+    fields: list[str] | None = None,
+) -> dict[str, Any]:
+    """A unified diff between two versions (ordinals from `list_versions`). With neither, the
+    previous version against the latest; with only `from_version`, that one against the latest."""
+    try:
+        payload = tools.diff_version(ref, from_version, to_version)
+        return render(payload, fields=fields, text_limit=_text_limit(), fmt="data")
+    except KayaError as failure:
+        _fail(failure)
+
+
+@server.tool(annotations=ToolAnnotations(destructiveHint=False))
+def restore_version(ref: str, version: int, if_updated_at: str | None = None) -> dict[str, Any]:
+    """Put version `version`'s body back. History is append-only: the restore is saved as a new
+    version, so it can itself be undone. Title and path are not versioned and stay. Pass
+    `if_updated_at` (as on `edit_note`) to refuse the write if the note changed since you read."""
+    try:
+        payload = tools.restore_version(ref, version, if_updated_at)
         return render(payload, text_limit=_text_limit(), fmt="data")
     except KayaError as failure:
         _fail(failure)

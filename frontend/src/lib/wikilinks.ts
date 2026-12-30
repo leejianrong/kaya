@@ -37,7 +37,7 @@
  * for is reported as unresolved rather than guessed at.
  */
 
-import type { Link } from './types'
+import type { Link, Note } from './types'
 
 /** One `[[KAN-n]]` / `[[EPIC-n]]` span. */
 export interface KanEpicSpan {
@@ -181,4 +181,68 @@ export function wikilinkTrigger(lineText: string, caretInLine: number): Wikilink
   const before = lineText.slice(0, caretInLine)
   const match = TRIGGER.exec(before)
   return match === null ? null : { from: (match.index ?? 0) + 2, query: match[1] }
+}
+
+/**
+ * Where a resolved card chip links to: the pandan origin with the card named in `?card=`
+ * (KAY-217, ADR 0021). Pandan's SPA does not read that parameter yet, so today it opens the board
+ * app; the parameter is forward-compatible. `null` when there is no usable origin or `ref` is not a
+ * canonical `KAN-n`/`EPIC-n`, so nothing user-typed ever reaches an `href` unchecked.
+ */
+export function cardHref(pandanOrigin: string | null | undefined, ref: string): string | null {
+  if (typeof pandanOrigin !== 'string' || !/^(KAN|EPIC)-\d+$/.test(ref)) {
+    return null
+  }
+  let url: URL
+  try {
+    url = new URL(pandanOrigin)
+  } catch {
+    return null
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    return null
+  }
+  url.search = ''
+  url.hash = ''
+  url.searchParams.set('card', ref)
+  return url.href
+}
+
+/** The distinct cards and epics a body cites, canonical (`kan-012` is `KAN-12`), in order of first
+ *  appearance. Local text only, so it needs no pandan call; fenced blocks are skipped line-wise. */
+export function citedCards(body: string): string[] {
+  const seen: string[] = []
+  let fenced = false
+  for (const line of body.split('\n')) {
+    if (line.trimStart().startsWith('```')) {
+      fenced = !fenced
+      continue
+    }
+    if (fenced) {
+      continue
+    }
+    for (const match of line.matchAll(PANDAN_REF)) {
+      const ref = `${match[1].toUpperCase()}-${Number(match[2])}`
+      if (!seen.includes(ref)) {
+        seen.push(ref)
+      }
+    }
+  }
+  return seen
+}
+
+/** One card and the other notes citing it. */
+export interface CardMentionRow {
+  card: string
+  notes: Note[]
+}
+
+/** `/mentions` answers per card, minus the open note itself, keeping only cards others cite. */
+export function cardMentionRows(
+  byCard: Readonly<Record<string, readonly Note[]>>,
+  selfRef: string,
+): CardMentionRow[] {
+  return Object.entries(byCard)
+    .map(([card, notes]) => ({ card, notes: notes.filter((note) => note.ref !== selfRef) }))
+    .filter((row) => row.notes.length > 0)
 }

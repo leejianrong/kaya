@@ -264,3 +264,14 @@ def test_another_users_note_is_403_on_both_verbs(capsys, answering) -> None:
         answering(403, {"error": {"code": "note_forbidden", "message": "not yours"}})
         assert main([verb, "NOTE-1"]) == 4
         assert capsys.readouterr().out.startswith("error\tnote_forbidden\t")
+
+
+def test_mentions_calls_the_mentions_route_with_the_ref_untouched(capsys, answering) -> None:
+    """`mentions <KAN-12>` is its own verb so `backlinks` stays one ref parser's refusal (ADR 0008);
+    the adapter forwards the text and the API decides what is a card ref (KAY-217)."""
+    seen = answering(200, NOTES)
+    code = main(["mentions", "KAN-12"])
+
+    assert code == 0
+    assert [(r.method, r.url.path) for r in seen] == [("GET", "/api/v1/mentions/KAN-12")]
+    assert capsys.readouterr().out

@@ -45,6 +45,10 @@ TOOL_NAMES: tuple[str, ...] = (
     "move_note",
     "delete_note",
     "restore_note",
+    "note_outline",
+    "list_versions",
+    "diff_version",
+    "restore_version",
 )
 """The frozen tool set (ADR 0006), plus ADR 0019's additions (list, tree, move, trash, restore).
 

@@ -521,6 +521,25 @@ def notes_linking_to(principal: Principal, note_id: int) -> Select[tuple[Note]]:
     )
 
 
+def notes_mentioning(principal: Principal, target_ref: str) -> Select[tuple[Note]]:
+    """The notes the caller may read whose body cites card or epic ``target_ref`` (KAY-217).
+
+    ``target_ref`` is the canonical ``KAN-12`` / ``EPIC-3`` a save stored, matched on
+    ``target_ref`` itself because a card edge carries no ``resolved_id`` (its title is per-caller
+    and never persisted, ``app/api/links.py``), and filtered to the pandan kinds so a note titled
+    ``KAN-12``-alike can never match. Composed onto ``notes_visible_to`` for the reason
+    ``notes_linking_to`` gives: ``note_link`` has no owner column. No pandan call is possible here,
+    so this answers with pandan stopped (ADR 0003). Order is the list order, ``updated_at DESC,
+    id DESC``.
+    """
+    return (
+        notes_visible_to(principal)
+        .join(NoteLink, NoteLink.source_note_id == Note.id)
+        .where(NoteLink.target_kind != TARGET_KIND_NOTE, NoteLink.target_ref == target_ref)
+        .order_by(Note.updated_at.desc(), Note.id.desc())
+    )
+
+
 def notes_graph_edges(principal: Principal) -> Select[tuple[int, int]]:
     """Every resolved note-to-note wikilink among **all** of the caller's own notes, as
     ``(source_note_id, resolved_id)`` pairs — KAN-1050's `/graph`.

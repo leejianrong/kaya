@@ -6,6 +6,7 @@
   import { listBacklinks } from '../lib/notes'
   import { interceptClick, routeHref } from '../lib/router'
   import type { Note } from '../lib/types'
+  import CardMentions from './CardMentions.svelte'
 
   /**
    * KAN-568's backlinks rail: every note whose body links to the one that is open.
@@ -301,6 +302,7 @@
       {/each}
     </ul>
   {/if}
+  <CardMentions {note} />
 </aside>
 
 <style>

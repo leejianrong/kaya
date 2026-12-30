@@ -136,13 +136,17 @@ DIFF = "diff"
 DELETE = "delete"
 TRASH = "trash"
 RESTORE = "restore"
+RESTORE_VERSION = "restore-version"
 PURGE = "purge"
 TREE = "tree"
+OUTLINE = "outline"
+APPEND = "append"
 EXPORT = "export"
 IMPORT = "import"
 
 LINKS = "links"
 BACKLINKS = "backlinks"
+MENTIONS = "mentions"
 
 EXPORT_ALL = "export-all"
 IMPORT_ALL = "import-all"
@@ -271,7 +275,22 @@ def _note_list(client: KayaClient, args: Namespace) -> Payload:
 
 
 def _note_get(client: KayaClient, args: Namespace) -> Payload:
-    return client.get_note(args.ref)
+    return client.get_note(args.ref, section=args.section)
+
+
+def _note_outline(client: KayaClient, args: Namespace) -> Payload:
+    """`note outline <ref>` (KAY-220): the heading map; the parsing is the client's."""
+    return client.note_outline(args.ref)
+
+
+def _note_append(client: KayaClient, args: Namespace) -> Payload:
+    """`note append <ref> [--section H]` (KAY-220): one client call; the text is `--body`'s."""
+    text = resolve_body(args)
+    if text is None:
+        raise UsageError("name the text to append with --body or --body-file", arg="body")
+    return client.append_to_note(
+        args.ref, text, section=args.section, if_updated_at=args.if_updated_at
+    )
 
 
 def _note_create(client: KayaClient, args: Namespace) -> Payload:
@@ -285,6 +304,17 @@ def _note_create(client: KayaClient, args: Namespace) -> Payload:
 
 
 def _note_edit(client: KayaClient, args: Namespace) -> Payload:
+    if args.section is not None:
+        text = resolve_body(args)
+        if text is None or args.title is not None or args.path is not None:
+            raise UsageError(
+                "--section replaces one section: give --body or --body-file, and no "
+                "--title or --path",
+                arg="section",
+            )
+        return client.edit_section(
+            args.ref, args.section, text, if_updated_at=args.if_updated_at
+        )
     return client.update_note(
         args.ref,
         title=args.title,
@@ -316,6 +346,11 @@ def _note_diff(client: KayaClient, args: Namespace) -> Payload:
     """`note diff <ref> [from] [to]` (KAY-138): one client call; the ordinals and the diff itself
     are `KayaClient.diff_versions`' (ADR 0004)."""
     return client.diff_versions(args.ref, args.from_version, args.to_version)
+
+
+def _note_restore_version(client: KayaClient, args: Namespace) -> Payload:
+    """`note restore-version <ref> <version>` (KAY-221): one client call; saved as a new version."""
+    return client.restore_version(args.ref, args.number, if_updated_at=args.if_updated_at)
 
 
 def _note_delete(client: KayaClient, args: Namespace) -> Payload:
@@ -377,6 +412,11 @@ def _backlinks(client: KayaClient, args: Namespace) -> Payload:
     words without a line in this file distinguishing them (ADR 0004).
     """
     return client.backlinks(args.ref)
+
+
+def _mentions(client: KayaClient, args: Namespace) -> Payload:
+    """`kaya mentions <KAN-12>`: the notes citing a Pandan card or epic (KAY-217)."""
+    return client.mentions(args.target)
 
 
 def _workspaces(client: KayaClient, _args: Namespace) -> Payload:
@@ -535,12 +575,16 @@ VERBS: Mapping[tuple[str | None, str | None], Verb] = {
     (NOTE, DELETE): _note_delete,
     (NOTE, TRASH): _note_trash,
     (NOTE, RESTORE): _note_restore,
+    (NOTE, RESTORE_VERSION): _note_restore_version,
     (NOTE, PURGE): _note_purge,
     (NOTE, TREE): _note_tree,
+    (NOTE, OUTLINE): _note_outline,
+    (NOTE, APPEND): _note_append,
     (NOTE, EXPORT): _note_export,
     (NOTE, IMPORT): _note_import,
     (LINKS, None): _links,
     (BACKLINKS, None): _backlinks,
+    (MENTIONS, None): _mentions,
     (EXPORT_ALL, None): _export_all,
     (IMPORT_ALL, None): _import_all,
     (WORKSPACES, None): _workspaces,

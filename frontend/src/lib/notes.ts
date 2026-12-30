@@ -181,6 +181,16 @@ export async function listBacklinks(ref: string, options: Options = {}): Promise
 }
 
 /**
+ * The notes the caller may read that cite a Pandan card or epic, `GET /mentions/{target}`
+ * (KAY-217, ADR 0021). A note collection like {@link listBacklinks}, answered without pandan.
+ * `target` is one encoded path segment; the API decides what is a card ref.
+ */
+export async function listMentions(target: string, options: Options = {}): Promise<Note[]> {
+  const payload = await apiRequest<NoteList>(`mentions/${encodeURIComponent(target)}`, options)
+  return payload.notes
+}
+
+/**
  * Every wikilink this note's body currently contains, resolved as far as `/links` managed —
  * `GET /notes/{ref}/links` (KAN-566), read by KAN-567's editor pill.
  *

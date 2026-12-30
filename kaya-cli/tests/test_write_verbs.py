@@ -399,3 +399,69 @@ def test_tree_lists_one_level_of_the_folder_tree(capsys, answering) -> None:
         ("home/a", "folder"),
         ("home/groceries.md", "note"),
     ]
+
+
+# ------------------------------------------------------------ sections (KAY-220)
+
+SECTIONED = {**GROCERIES, "body": "# List\n\n## Dairy\n\nmilk\n\n## Veg\n\nkale\n"}
+
+
+def sectioned(fake_api):
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json=SECTIONED)
+        return httpx.Response(200, json={**SECTIONED, **json.loads(request.content)})
+
+    return fake_api(handle)
+
+
+def test_outline_prints_the_heading_map(capsys, answering) -> None:
+    answering(200, SECTIONED)
+    assert main(["note", "outline", "NOTE-12", "--json"]) == 0
+    out = json.loads(capsys.readouterr().out)["headings"]
+    assert [(h["line"], h["level"], h["heading"]) for h in out] == [
+        (1, 1, "List"),
+        (3, 2, "Dairy"),
+        (7, 2, "Veg"),
+    ]
+
+
+def test_get_section_reads_one_section(capsys, answering) -> None:
+    answering(200, SECTIONED)
+    assert main(["note", "get", "NOTE-12", "--section", "Veg", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["body"] == "## Veg\n\nkale"
+
+
+def test_get_an_unknown_section_is_a_usage_error(capsys, answering) -> None:
+    answering(200, SECTIONED)
+    assert main(["note", "get", "NOTE-12", "--section", "Fruit"]) == 2
+    assert "no section 'Fruit'" in capsys.readouterr().out
+
+
+def test_edit_section_replaces_it_and_guards_with_the_read(fake_api) -> None:
+    seen = sectioned(fake_api)
+    assert main(["note", "edit", "NOTE-12", "--section", "Dairy", "--body", "oat milk"]) == 0
+    sent = json.loads(seen[1].content)
+    assert sent["body"] == "# List\n\n## Dairy\n\noat milk\n\n## Veg\n\nkale\n"
+    assert sent["if_updated_at"] == SECTIONED["updated_at"]
+
+
+def test_edit_section_without_a_body_or_with_a_title_is_a_usage_error(answering) -> None:
+    answering(200, SECTIONED)
+    assert main(["note", "edit", "NOTE-12", "--section", "Dairy"]) == 2
+    both = ["--section", "Dairy", "--body", "x", "--title", "t"]
+    assert main(["note", "edit", "NOTE-12", *both]) == 2
+
+
+def test_append_adds_to_a_section_or_the_note(fake_api) -> None:
+    seen = sectioned(fake_api)
+    assert main(["note", "append", "NOTE-12", "--section", "Dairy", "--body", "eggs"]) == 0
+    assert "milk\n\neggs\n\n## Veg" in json.loads(seen[1].content)["body"]
+    assert main(["note", "append", "NOTE-12", "--body", "end", "--if-updated-at", "T"]) == 0
+    sent = json.loads(seen[3].content)
+    assert sent["body"].endswith("kale\n\nend\n") and sent["if_updated_at"] == "T"
+
+
+def test_append_needs_text(answering) -> None:
+    answering(200, SECTIONED)
+    assert main(["note", "append", "NOTE-12"]) == 2

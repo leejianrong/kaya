@@ -164,6 +164,8 @@ uses, so an exported note reads the same as it did in kaya.
 kaya note list                            # everything, newest first
 kaya note list --q "cursor pagination"     # search
 kaya note get NOTE-12                     # one note, complete unless truncated
+kaya note outline NOTE-12                 # its headings, with line numbers
+kaya note get NOTE-12 --section Goals     # one section only
 kaya note tree projects                   # one folder level: subfolders with counts, then notes
 kaya links NOTE-12                        # what it points at
 kaya backlinks NOTE-12                    # what points at it

@@ -127,6 +127,10 @@ CLI_EQUIVALENT: Mapping[str, tuple[str, ...]] = {
     "move_note": ("note", "move"),
     "delete_note": ("note", "delete"),
     "restore_note": ("note", "restore"),
+    "note_outline": ("note", "outline"),
+    "list_versions": ("note", "history"),
+    "diff_version": ("note", "diff"),
+    "restore_version": ("note", "restore-version"),
 }
 """Each frozen tool, and the argv that reaches the same capability from a shell.
 
@@ -567,6 +571,9 @@ def test_the_readers_are_not_fooled_by_prose_or_by_a_lookalike() -> None:
 
 ARGUMENT_CLI_EQUIVALENT: Mapping[tuple[str, str], tuple[str, ...]] = {
     ("edit_note", "format"): ("note", "format"),
+    ("edit_note", "append"): ("note", "append"),
+    ("edit_note", "section"): ("note", "edit"),
+    ("get_note", "section"): ("note", "get"),
 }
 """KAN-1816: an MCP *argument* that is a CLI *verb* of its own. `edit_note(format=True)` is the
 request `kaya note format` makes (ADR 0015 is only accepted on paper: there is no operation list

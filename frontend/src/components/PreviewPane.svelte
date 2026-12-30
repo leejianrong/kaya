@@ -1,6 +1,7 @@
 <script lang="ts">
   import { fetchAttachmentBlobUrl } from '../lib/attachments'
   import { fetchBoardEmbed } from '../lib/embeds'
+  import { resolvePandanHref } from '../lib/meta'
   import { listLinks } from '../lib/notes'
   import { readingBody } from '../lib/readingBody'
   import { interceptClick } from '../lib/router'
@@ -167,6 +168,24 @@
   })
 
   /**
+   * KAY-217: the pandan origin, asked for once and only when a card has resolved (nothing else in
+   * this pane needs it), so a resolved chip can link out. `null` leaves the chip inert, which is also
+   * what an unreachable `/meta` gets.
+   */
+  let pandanHref: string | null = $state(null)
+  let askedForOrigin = false
+  $effect(() => {
+    const cardResolved = resolution?.some((row) => row.target_kind !== 'NOTE' && row.resolved_ref !== null)
+    if (cardResolved !== true || askedForOrigin) {
+      return
+    }
+    askedForOrigin = true
+    resolvePandanHref().then((href) => {
+      pandanHref = href
+    })
+  })
+
+  /**
    * A click on a resolved wikilink goes through the SPA router, which runs the unsaved-work guard.
    * One delegated listener on the container, because its children belong to `replaceChildren`. A
    * modified click or a middle click falls through to the browser, and the `href` is a real route.
@@ -177,7 +196,7 @@
       return
     }
     const onclick = (event: MouseEvent): void => {
-      const anchor = (event.target as Element | null)?.closest?.('a.wikilink')
+      const anchor = (event.target as Element | null)?.closest?.('a.wikilink:not(.card)')
       const href = anchor?.getAttribute('href')
       if (href !== null && href !== undefined) {
         interceptClick(event, href)
@@ -198,12 +217,13 @@
     // the rendering only (KAN-1824). Split and Preview show the body as written.
     const markdown = reading && note !== null ? readingBody(source, note.title) : source
     const rows = resolution
+    const origin = pandanHref
     if (target === undefined || loaded === null) {
       return
     }
     // `replaceChildren` and not an incremental patch: the fragment is the whole rendering, and a
     // preview is cheap to rebuild. A diff here would be a second rendering strategy to keep correct.
-    target.replaceChildren(loaded.renderMarkdown(markdown, { links: rows }))
+    target.replaceChildren(loaded.renderMarkdown(markdown, { links: rows, pandanHref: origin }))
 
     // KAN-1049: a second pass over the subtree just built, hydrating every `.embed-board`
     // placeholder `lib/markdown.ts` left behind. Not folded into `renderMarkdown` itself — that

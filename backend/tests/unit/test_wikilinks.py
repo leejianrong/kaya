@@ -432,3 +432,13 @@ def test_note_title_link_is_frozen_and_comparable() -> None:
     assert a.kind == "NOTE"
     with pytest.raises(dataclasses.FrozenInstanceError):
         a.title = "Bar"  # type: ignore[misc]
+
+
+def test_parse_card_target_is_the_canonical_ticket_or_none() -> None:
+    from app.wikilinks import parse_card_target
+
+    assert parse_card_target("KAN-12") == "KAN-12"
+    assert parse_card_target("kan-012") == "KAN-12"
+    assert parse_card_target("EPIC-3") == "EPIC-3"
+    for bad in ("", "KAN-", "KAN-1x", "[[KAN-1]]", "NOTE-1", "PAN-1", "KAN-٣", " KAN-1"):
+        assert parse_card_target(bad) is None, bad

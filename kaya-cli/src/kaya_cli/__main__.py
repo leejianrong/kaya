@@ -93,6 +93,7 @@ from kaya_cli.parsing import (
     PATH_FLAG,
     PRECONDITION_FLAG,
     QUERY_FLAG,
+    SECTION_FLAG,
     TITLE_FLAG,
     TOKEN_FLAG,
     USER_ID_FLAG,
@@ -311,6 +312,23 @@ def _add_note_verbs(note_commands, flags: argparse.ArgumentParser) -> None:
         description="Read one note. The identifier is passed to the API untouched (ADR 0008).",
     )
     get.add_argument("ref", help=REF_HELP)
+    get.add_argument(
+        SECTION_FLAG,
+        default=None,
+        metavar="HEADING",
+        help="only this heading's section (see `note outline`); unknown heading is exit 2",
+    )
+
+    outline = note_commands.add_parser(
+        verbs.OUTLINE,
+        parents=[flags],
+        help="a note's heading map: line, level and text of each heading",
+        description=(
+            "List a note's headings (KAY-220), so you can read one section with "
+            "`note get --section` instead of the whole page. Read-only."
+        ),
+    )
+    outline.add_argument("ref", help=REF_HELP)
 
     create = note_commands.add_parser(
         verbs.CREATE,
@@ -344,6 +362,15 @@ def _add_note_verbs(note_commands, flags: argparse.ArgumentParser) -> None:
     _add_body_flags(edit)
     edit.add_argument(PATH_FLAG, default=None, help="a new path; the same write as `note move`")
     edit.add_argument(
+        SECTION_FLAG,
+        default=None,
+        metavar="HEADING",
+        help=(
+            "replace only this heading's section with --body (the heading stays); the note is "
+            "read first and the write is guarded by what was read (KAY-220)"
+        ),
+    )
+    edit.add_argument(
         PRECONDITION_FLAG,
         default=None,
         metavar="TIMESTAMP",
@@ -351,6 +378,28 @@ def _add_note_verbs(note_commands, flags: argparse.ArgumentParser) -> None:
             "the updated_at you read, echoed back: the write is refused with a 409 if the note "
             "has changed since (ADR 0009). Omit it for a plain overwrite"
         ),
+    )
+
+    append = note_commands.add_parser(
+        verbs.APPEND,
+        parents=[flags],
+        help="append text to a note, or to the end of one section",
+        description=(
+            "Add --body or --body-file text at the end of the note, or of --section's section "
+            "(KAY-220). The note is read first and the write is guarded by what was read, so a "
+            "concurrent edit is a 409 rather than a lost update."
+        ),
+    )
+    append.add_argument("ref", help=REF_HELP)
+    _add_body_flags(append)
+    append.add_argument(
+        SECTION_FLAG, default=None, metavar="HEADING", help="append under this heading"
+    )
+    append.add_argument(
+        PRECONDITION_FLAG,
+        default=None,
+        metavar="TIMESTAMP",
+        help="the updated_at you read (ADR 0009); defaults to the one the append itself read",
     )
 
     move = note_commands.add_parser(
@@ -429,6 +478,25 @@ def _add_note_verbs(note_commands, flags: argparse.ArgumentParser) -> None:
     diff.add_argument("ref", help=REF_HELP)
     diff.add_argument("from_version", nargs="?", type=int, default=None, metavar="FROM")
     diff.add_argument("to_version", nargs="?", type=int, default=None, metavar="TO")
+
+    restore_version = note_commands.add_parser(
+        verbs.RESTORE_VERSION,
+        parents=[flags],
+        help="put an earlier version's body back, saved as a new version",
+        description=(
+            "Restore the body of VERSION (the ordinals `note history` prints). History is "
+            "append-only: the restore is a new version, so it can itself be undone. Title and "
+            "path are not versioned and stay as they are (KAY-221)."
+        ),
+    )
+    restore_version.add_argument("ref", help=REF_HELP)
+    restore_version.add_argument("number", type=int, metavar="VERSION")
+    restore_version.add_argument(
+        PRECONDITION_FLAG,
+        default=None,
+        metavar="TIMESTAMP",
+        help="the updated_at you read; refused with a 409 if the note has changed (ADR 0009)",
+    )
 
     delete = note_commands.add_parser(
         verbs.DELETE,
@@ -560,6 +628,17 @@ def _add_link_verbs(commands, flags: argparse.ArgumentParser) -> None:
         ),
     )
     backlinks.add_argument("ref", help=REF_HELP)
+
+    mentions = commands.add_parser(
+        verbs.MENTIONS,
+        parents=[flags],
+        help="list the notes that cite a Pandan card or epic",
+        description=(
+            "List the notes whose body contains [[KAN-12]] or [[EPIC-3]], among notes you can "
+            "read. Answered from kaya's own database, so it works with pandan down."
+        ),
+    )
+    mentions.add_argument("target", help="a card or epic reference, e.g. KAN-12 or EPIC-3")
 
 
 ROLE_CHOICES = ("viewer", "editor", "owner")

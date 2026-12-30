@@ -100,3 +100,23 @@ work; graph neighbours duplicate backlinks plus outgoing links, so fold into `ge
 - The hosted `/mcp` and the stdio server share the same tools, so one list serves both.
 - Open: whether `list_notes` should default to the caller's active workspace or take it as an
   argument. Proposed: an argument, default personal, so nothing changes for existing callers.
+
+## Amendment (KAY-220): the edit operations are two arguments, not a list
+
+`edit_note` gained `section` and `append` instead of an `operations` array. `section` + `body`
+replaces one section (the heading stays), `append` adds text at the end of the note or of `section`,
+`format` stays as the boolean ADR 0015's amendment introduced. A section is a heading plus its
+subsections, found by exact then case-insensitive text; a repeated heading is named `Heading#2`; an
+unknown heading is a usage error that lists the real ones and writes nothing. These edits are a
+read-modify-write, so unlike a plain `PATCH` they are guarded by the `updated_at` they read unless the
+caller sends `if_updated_at` (ADR 0009 amended: the client fetches the precondition only here).
+`get_note` gained `section`, and `note_outline` is the heading map. CLI: `note outline`,
+`note get --section`, `note edit --section`, `note append`. `insert_after` and `set_frontmatter`
+(ADR 0015) are not built.
+
+## Amendment (KAY-221): the version restore verb
+
+`restore_version` maps to the new CLI verb `note restore-version REF VERSION` (`note restore` already
+means "out of the trash"). It writes that version's body back with an ordinary guarded body `PATCH`,
+so the restore is a new version. `list_versions` returns the default row (no bodies) unless `fields`
+asks for them.

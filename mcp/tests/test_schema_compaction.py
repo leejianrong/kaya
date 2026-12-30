@@ -350,6 +350,7 @@ def test_the_advertised_schema_is_pinned_byte_for_byte(fake_api) -> None:
                     "items": {"type": "string"},
                     "type": ["array", "null"],
                 },
+                "section": {"default": None, "type": ["string", "null"]},
             },
             "required": ["ref"],
             "type": "object",
@@ -371,6 +372,8 @@ def test_the_advertised_schema_is_pinned_byte_for_byte(fake_api) -> None:
                 "path": {"default": None, "type": ["string", "null"]},
                 "if_updated_at": {"default": None, "type": ["string", "null"]},
                 "format": {"default": False, "type": "boolean"},
+                "section": {"default": None, "type": ["string", "null"]},
+                "append": {"default": None, "type": ["string", "null"]},
             },
             "required": ["ref"],
             "type": "object",
@@ -424,6 +427,53 @@ def test_the_advertised_schema_is_pinned_byte_for_byte(fake_api) -> None:
                     "type": ["array", "null"],
                 },
             },
+            "type": "object",
+        },
+        "note_outline": {
+            "properties": {
+                "ref": {"type": "string"},
+                "fields": {
+                    "default": None,
+                    "items": {"type": "string"},
+                    "type": ["array", "null"],
+                },
+            },
+            "required": ["ref"],
+            "type": "object",
+        },
+        "list_versions": {
+            "properties": {
+                "ref": {"type": "string"},
+                "fields": {
+                    "default": None,
+                    "items": {"type": "string"},
+                    "type": ["array", "null"],
+                },
+            },
+            "required": ["ref"],
+            "type": "object",
+        },
+        "diff_version": {
+            "properties": {
+                "ref": {"type": "string"},
+                "from_version": {"default": None, "type": ["integer", "null"]},
+                "to_version": {"default": None, "type": ["integer", "null"]},
+                "fields": {
+                    "default": None,
+                    "items": {"type": "string"},
+                    "type": ["array", "null"],
+                },
+            },
+            "required": ["ref"],
+            "type": "object",
+        },
+        "restore_version": {
+            "properties": {
+                "ref": {"type": "string"},
+                "version": {"type": "integer"},
+                "if_updated_at": {"default": None, "type": ["string", "null"]},
+            },
+            "required": ["ref", "version"],
             "type": "object",
         },
         "move_note": {
