@@ -126,6 +126,15 @@ def get_object_storage() -> ObjectStorage:
     return default_object_storage(get_settings())
 
 
+def get_optional_object_storage() -> ObjectStorage | None:
+    """`get_object_storage`, or ``None`` when R2 is not configured: for a route (purge) that only
+    needs the bucket if the note actually has objects, and must keep working without one."""
+    try:
+        return get_object_storage()
+    except RuntimeError:
+        return None
+
+
 def reset_object_storage() -> None:
     """Drop the cached singleton. The twin of `reset_card_resolution`, needed for the identical
     reason: a fixture repointing `KAYA_R2_*` must not have the previous test's client survive it."""
@@ -200,3 +209,4 @@ CardResolver = Annotated[CardEpicResolver, Depends(get_card_epic_resolver)]
 BoardResolver = Annotated[BoardEmbedResolver, Depends(get_board_embed_resolver)]
 PandanLinkVerify = Annotated[PandanLinkVerifier, Depends(get_pandan_link_verifier)]
 ObjectStorageDep = Annotated[ObjectStorage, Depends(get_object_storage)]
+OptionalObjectStorageDep = Annotated[ObjectStorage | None, Depends(get_optional_object_storage)]
