@@ -870,6 +870,11 @@ function linkInto(node: SyntaxNode, context: Context, into: ParentNode): void {
   const labelTo = marks[1]?.from ?? node.to
 
   const raw = target(node, context)
+  const file = parseAttachmentImage(raw)
+  if (file !== null) {
+    into.append(attachmentFileElement(file, context.source.slice(labelFrom, labelTo)))
+    return
+  }
   const href = safeUrl(raw)
   if (href === null) {
     into.append(unlinked(context.source.slice(node.from, node.to), raw))
@@ -989,14 +994,49 @@ function parseAttachmentImage(raw: string): ParsedAttachmentImage | null {
  * (`parseAttachmentImage`'s regex), so — like `boardEmbedElement`'s — there is no `safeUrl`-style
  * check to run on them.
  */
-function attachmentEmbedElement(attachment: ParsedAttachmentImage, alt: string): HTMLElement {
+function attachmentEmbedElement(
+  attachment: ParsedAttachmentImage,
+  alt: string,
+  width: number | null,
+  caption: string,
+): HTMLElement {
   const el = element('span')
   el.className = 'embed-attachment'
   el.setAttribute('data-attachment-note', attachment.noteRef)
   el.setAttribute('data-attachment-id', String(attachment.id))
   el.setAttribute('data-attachment-alt', alt)
+  if (width !== null) {
+    el.setAttribute('data-attachment-width', String(width))
+  }
+  if (caption !== '') {
+    el.setAttribute('data-attachment-caption', caption)
+  }
   el.append(textNode(alt === '' ? 'Loading attachment…' : `Loading ${alt}…`))
   return el
+}
+
+/**
+ * A non-image attachment's link, `[name](/api/v1/notes/{ref}/attachments/{id})`, as a pre-hydration
+ * chip. `PreviewPane.svelte` swaps in a download button with the file's size; until then (or if the
+ * listing fails) the name is shown as plain text.
+ */
+function attachmentFileElement(attachment: ParsedAttachmentImage, name: string): HTMLElement {
+  const el = element('span')
+  el.className = 'embed-attachment-file'
+  el.setAttribute('data-attachment-note', attachment.noteRef)
+  el.setAttribute('data-attachment-id', String(attachment.id))
+  el.setAttribute('data-attachment-name', name)
+  el.append(textNode(name === '' ? 'attachment' : name))
+  return el
+}
+
+/** `name|320` is an image of `name` shown 320 px wide (Obsidian's convention). */
+function splitWidth(alt: string): { alt: string; width: number | null } {
+  const match = /^(.*)\|(\d{2,4})$/.exec(alt)
+  if (match === null) {
+    return { alt, width: null }
+  }
+  return { alt: match[1], width: Number.parseInt(match[2], 10) }
 }
 
 function imageInto(node: SyntaxNode, context: Context, into: ParentNode): void {
@@ -1007,7 +1047,10 @@ function imageInto(node: SyntaxNode, context: Context, into: ParentNode): void {
 
   const attachment = parseAttachmentImage(raw)
   if (attachment !== null) {
-    into.append(attachmentEmbedElement(attachment, alt))
+    const sized = splitWidth(alt)
+    const title = node.getChild('LinkTitle')
+    const caption = title === null ? '' : source.slice(title.from + 1, title.to - 1)
+    into.append(attachmentEmbedElement(attachment, sized.alt, sized.width, caption))
     return
   }
 

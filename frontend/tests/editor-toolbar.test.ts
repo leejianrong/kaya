@@ -29,7 +29,7 @@ function render(commands: EditorCommands | null, inset = 0): HTMLElement {
   return target
 }
 
-const commands = (): EditorCommands => ({ run: vi.fn(), revealCaret: vi.fn() })
+const commands = (): EditorCommands => ({ run: vi.fn(), revealCaret: vi.fn(), attach: vi.fn() })
 
 describe('EditorToolbar', () => {
   it('is a toolbar of eight type=button buttons with accessible names', () => {

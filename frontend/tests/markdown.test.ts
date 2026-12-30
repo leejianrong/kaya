@@ -564,6 +564,30 @@ describe('a `pandan-board` embed (KAN-1049)', () => {
   })
 })
 
+describe('attachment width, caption and file links (KAY-228)', () => {
+  it('reads name|width from the alt and a title as the caption', () => {
+    const fragment = renderMarkdown('![a photo|320](/api/v1/notes/NOTE-1/attachments/2 "Q3 chart")')
+    const el = fragment.querySelector('span.embed-attachment')
+    expect(el?.getAttribute('data-attachment-alt')).toBe('a photo')
+    expect(el?.getAttribute('data-attachment-width')).toBe('320')
+    expect(el?.getAttribute('data-attachment-caption')).toBe('Q3 chart')
+  })
+
+  it('renders a link to an attachment as a file chip placeholder, never an anchor', () => {
+    const fragment = renderMarkdown('[report.pdf](/api/v1/notes/NOTE-1/attachments/9)')
+    const el = fragment.querySelector('span.embed-attachment-file')
+    expect(el?.getAttribute('data-attachment-note')).toBe('NOTE-1')
+    expect(el?.getAttribute('data-attachment-id')).toBe('9')
+    expect(el?.getAttribute('data-attachment-name')).toBe('report.pdf')
+    expect(fragment.querySelector('a')).toBeNull()
+  })
+
+  it('leaves a link to a lookalike path alone', () => {
+    const fragment = renderMarkdown('[x](/api/v1/notes/NOTE-1/attachments/9/evil)')
+    expect(fragment.querySelector('.embed-attachment-file')).toBeNull()
+  })
+})
+
 describe('a note attachment image (R14, KAN-1067/1068)', () => {
   it('renders a placeholder span carrying data-attachment-note/id/alt, no src anywhere', () => {
     const fragment = renderMarkdown('![a photo](/api/v1/notes/NOTE-12/attachments/34)')

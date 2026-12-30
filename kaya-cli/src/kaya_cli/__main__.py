@@ -253,6 +253,7 @@ def build_parser() -> StructuredParser:
     _add_context_verbs(context_group.add_subparsers(dest="subcommand", required=True), flags)
 
     _add_link_verbs(commands, flags)
+    _add_attachment_verbs(commands, flags)
     _add_corpus_export_import_verbs(commands, flags)
     _add_workspace_verbs(commands, flags)
 
@@ -639,6 +640,62 @@ def _add_link_verbs(commands, flags: argparse.ArgumentParser) -> None:
         ),
     )
     mentions.add_argument("target", help="a card or epic reference, e.g. KAN-12 or EPIC-3")
+
+
+def _add_attachment_verbs(commands, flags: argparse.ArgumentParser) -> None:
+    """`attach`, `attachments`, `attachment-get`, `attachment-delete` (KAY-229).
+
+    Four top-level single words rather than an `attach` group: a group's `list`/`get`/`delete`
+    would repeat the three words `note` already owns, which `mcp/tests/test_cli_parity.py` refuses
+    (it keys the subparsers on the bare word). Same reasoning as `export-all` and `workspace-get`.
+    """
+    attach = commands.add_parser(
+        verbs.ATTACH,
+        parents=[flags],
+        help="upload a file to a note and print the markdown to reference it",
+        description=(
+            "Upload FILE as an attachment of a note. The note's body is not changed: the "
+            "`markdown` column is the reference to put in it (an image for a picture, a link "
+            "otherwise), for example with `kaya note append`. Needs write access to the note."
+        ),
+    )
+    attach.add_argument("ref", help=REF_HELP)
+    attach.add_argument("file", help="the file to upload")
+
+    listing = commands.add_parser(
+        verbs.ATTACHMENTS,
+        parents=[flags],
+        help="list a note's attachments",
+        description="List a note's attachments, oldest first.",
+    )
+    listing.add_argument("ref", help=REF_HELP)
+
+    get = commands.add_parser(
+        verbs.ATTACHMENT_GET,
+        parents=[flags],
+        help="download one attachment to a file",
+        description="Download an attachment by the id `attachments` lists.",
+    )
+    get.add_argument("ref", help=REF_HELP)
+    get.add_argument("attachment_id", type=int, help="the attachment's id")
+    get.add_argument(
+        OUT_FLAG,
+        default=None,
+        metavar="PATH",
+        help="where to write it (default: the file's own name in the current directory)",
+    )
+
+    delete = commands.add_parser(
+        verbs.ATTACHMENT_DELETE,
+        parents=[flags],
+        help="delete one attachment",
+        description=(
+            "Delete an attachment's file. Links to it in the note body are left as they are. "
+            "Needs write access to the note; there is no confirmation prompt."
+        ),
+    )
+    delete.add_argument("ref", help=REF_HELP)
+    delete.add_argument("attachment_id", type=int, help="the attachment's id")
 
 
 ROLE_CHOICES = ("viewer", "editor", "owner")

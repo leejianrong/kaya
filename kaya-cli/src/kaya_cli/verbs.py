@@ -147,6 +147,10 @@ IMPORT = "import"
 LINKS = "links"
 BACKLINKS = "backlinks"
 MENTIONS = "mentions"
+ATTACH = "attach"
+ATTACHMENTS = "attachments"
+ATTACHMENT_GET = "attachment-get"
+ATTACHMENT_DELETE = "attachment-delete"
 
 EXPORT_ALL = "export-all"
 IMPORT_ALL = "import-all"
@@ -419,6 +423,23 @@ def _mentions(client: KayaClient, args: Namespace) -> Payload:
     return client.mentions(args.target)
 
 
+def _attach(client: KayaClient, args: Namespace) -> Payload:
+    """`kaya attach <ref> <file>` (KAY-229)."""
+    return client.attach_file(args.ref, args.file)
+
+
+def _attachments(client: KayaClient, args: Namespace) -> Payload:
+    return client.list_attachments(args.ref)
+
+
+def _attachment_get(client: KayaClient, args: Namespace) -> Payload:
+    return client.download_attachment(args.ref, args.attachment_id, args.out)
+
+
+def _attachment_delete(client: KayaClient, args: Namespace) -> Payload:
+    return client.delete_attachment(args.ref, args.attachment_id)
+
+
 def _workspaces(client: KayaClient, _args: Namespace) -> Payload:
     return client.list_workspaces()
 
@@ -585,6 +606,10 @@ VERBS: Mapping[tuple[str | None, str | None], Verb] = {
     (LINKS, None): _links,
     (BACKLINKS, None): _backlinks,
     (MENTIONS, None): _mentions,
+    (ATTACH, None): _attach,
+    (ATTACHMENTS, None): _attachments,
+    (ATTACHMENT_GET, None): _attachment_get,
+    (ATTACHMENT_DELETE, None): _attachment_delete,
     (EXPORT_ALL, None): _export_all,
     (IMPORT_ALL, None): _import_all,
     (WORKSPACES, None): _workspaces,

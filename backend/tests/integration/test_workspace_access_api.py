@@ -89,8 +89,7 @@ def world(database_url: str) -> Iterator[dict[str, Any]]:
         for account, role in ((ALICE, "owner"), (BOB, "editor"), (CAROL, "viewer")):
             session.execute(
                 text(
-                    "INSERT INTO workspace_member (workspace_id, user_id, role) "
-                    "VALUES (:w, :u, :r)"
+                    "INSERT INTO workspace_member (workspace_id, user_id, role) VALUES (:w, :u, :r)"
                 ),
                 {"w": PLATFORM, "u": account, "r": role},
             )
@@ -378,3 +377,31 @@ def test_a_viewer_or_stranger_cannot_move_a_workspace_folder(
     assert refused.json()["error"]["code"] == "workspace_forbidden"
     listed = world["client"].get(NOTES, headers=auth(world, "alice")).json()["notes"]
     assert [n["path"] for n in listed] == ["docs/b.md"]
+
+
+# --- attachments (KAY-231): READ downloads, WRITE uploads (ADR 0017) -----------------------------
+
+
+def test_a_viewer_can_download_an_attachment_but_not_upload_one(world: dict[str, Any]) -> None:
+    from app.integrations.dependencies import get_object_storage
+    from app.main import app
+    from tests.integration.test_attachments_api import PNG, FakeObjectStorage
+
+    storage = FakeObjectStorage()
+    app.dependency_overrides[get_object_storage] = lambda: storage
+    ref = shared_note(world)
+    client = world["client"]
+    files = {"file": ("p.png", PNG + b"x", "image/png")}
+
+    refused = client.post(f"{NOTES}/{ref}/attachments", headers=auth(world, "carol"), files=files)
+    stranger = client.post(f"{NOTES}/{ref}/attachments", headers=auth(world, "dave"), files=files)
+    made = client.post(f"{NOTES}/{ref}/attachments", headers=auth(world, "bob"), files=files)
+
+    assert refused.status_code == 403
+    assert stranger.status_code in (403, 404)
+    assert made.status_code == 201, made.text
+    seen = client.get(
+        f"{NOTES}/{ref}/attachments/{made.json()['id']}", headers=auth(world, "carol")
+    )
+    assert seen.status_code == 200
+    assert len(storage.put_calls) == 1
