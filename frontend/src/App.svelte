@@ -49,6 +49,7 @@
   } from './lib/router'
   import {
     modeAvailable,
+    noteColumnWidth,
     readStoredMode,
     resolveMode,
     writeStoredMode,
@@ -638,58 +639,6 @@ import { watchViewport } from './lib/viewport'
     mode = resolveMode({ windowClass: current, stored: readStoredMode(current), justCreated: fresh })
   })
 
-  /** What is actually on screen: `mode`, except that Split cannot outlive the width that offers it,
-   *  and a route with no note (the empty `/`) is the editor's "pick a note" notice alone. */
-  const shownMode: NoteMode = $derived(
-    route.name !== 'note' ? 'edit' : modeAvailable(mode, windowClass) ? mode : 'edit',
-  )
-
-  /**
-   * KAN-1826: the mobile formatting toolbar. `editorCommands` and `editorFocused` come up out of
-   * `EditorPane` through two callbacks, so this file never touches the editor itself; the toolbar
-   * goes back down the same way, as an interface. It shows while a note is being edited with focus
-   * in the editor on a compact or medium window (`toolbarShown`), which is when a soft keyboard is
-   * up. `keyboardInset` is only watched while it shows.
-   */
-  let editorCommands: EditorCommands | null = $state(null)
-  let editorFocused = $state(false)
-  let keyboardInset = $state(0)
-
-  const toolbarOn = $derived(
-    toolbarShown({
-      windowClass,
-      mode: shownMode,
-      focused: editorFocused,
-      inNote: route.name === 'note',
-    }),
-  )
-
-  // A hidden editor (Read) keeps a stale "focused" in Chrome, which fires no blur for it.
-  $effect(() => {
-    if (shownMode !== 'edit') {
-      editorFocused = false
-    }
-  })
-
-  $effect(() => {
-    if (!toolbarOn) {
-      keyboardInset = 0
-      return
-    }
-    return watchViewport((inset) => (keyboardInset = inset))
-  })
-
-  // The keyboard coming up or the toolbar appearing moves the editor's bottom edge. CodeMirror does
-  // not re-reveal the caret on a resize, so ask once the layout has settled.
-  $effect(() => {
-    if (!toolbarOn) {
-      return
-    }
-    void keyboardInset
-    const frame = requestAnimationFrame(() => editorCommands?.revealCaret())
-    return () => cancelAnimationFrame(frame)
-  })
-
   /**
    * KAN-1827: the backlinks/history surface. `regions.supporting` (`lib/shell.ts`) says which kind
    * this window class gets; this file owns the open/closed state and nothing else.
@@ -817,6 +766,67 @@ import { watchViewport } from './lib/viewport'
   )
   const leftLimit = $derived(leftMax(viewportWidth, windowClass, besideRail ? rightPref : 0))
   const rightLimit = $derived(rightMax(viewportWidth, windowClass, leftOpen ? leftWidth : 0))
+
+  /** The note column's width, for Split's room check (KAY-179). Only the desktop layouts share the row. */
+  const noteWidth = $derived(
+    noteColumnWidth(
+      viewportWidth,
+      listShown && leftOpen ? leftWidth : 0,
+      besideRail ? rightWidth : 0,
+    ),
+  )
+
+  /** What is actually on screen: `mode`, except that Split cannot outlive the room that offers it,
+   *  and a route with no note (the empty `/`) is the editor's "pick a note" notice alone. */
+  const shownMode: NoteMode = $derived(
+    route.name !== 'note' ? 'edit' : modeAvailable(mode, windowClass, noteWidth) ? mode : 'edit',
+  )
+
+  /**
+   * KAN-1826: the mobile formatting toolbar. `editorCommands` and `editorFocused` come up out of
+   * `EditorPane` through two callbacks, so this file never touches the editor itself; the toolbar
+   * goes back down the same way, as an interface. It shows while a note is being edited with focus
+   * in the editor on a compact or medium window (`toolbarShown`), which is when a soft keyboard is
+   * up. `keyboardInset` is only watched while it shows.
+   */
+  let editorCommands: EditorCommands | null = $state(null)
+  let editorFocused = $state(false)
+  let keyboardInset = $state(0)
+
+  const toolbarOn = $derived(
+    toolbarShown({
+      windowClass,
+      mode: shownMode,
+      focused: editorFocused,
+      inNote: route.name === 'note',
+    }),
+  )
+
+  // A hidden editor (Read) keeps a stale "focused" in Chrome, which fires no blur for it.
+  $effect(() => {
+    if (shownMode !== 'edit') {
+      editorFocused = false
+    }
+  })
+
+  $effect(() => {
+    if (!toolbarOn) {
+      keyboardInset = 0
+      return
+    }
+    return watchViewport((inset) => (keyboardInset = inset))
+  })
+
+  // The keyboard coming up or the toolbar appearing moves the editor's bottom edge. CodeMirror does
+  // not re-reveal the caret on a resize, so ask once the layout has settled.
+  $effect(() => {
+    if (!toolbarOn) {
+      return
+    }
+    void keyboardInset
+    const frame = requestAnimationFrame(() => editorCommands?.revealCaret())
+    return () => cancelAnimationFrame(frame)
+  })
 
   let shellEl: HTMLElement | null = $state(null)
   let collapsingTimer: ReturnType<typeof setTimeout> | undefined
@@ -1381,6 +1391,7 @@ import { watchViewport } from './lib/viewport'
             {route}
             {note}
             {windowClass}
+            {noteWidth}
             mode={shownMode}
             {leftOpen}
             {paneOpen}

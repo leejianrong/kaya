@@ -22,6 +22,7 @@
     route,
     note,
     windowClass,
+    noteWidth,
     mode,
     leftOpen,
     paneOpen,
@@ -36,6 +37,7 @@
     route: Route
     note: Note | null
     windowClass: WindowClass
+    noteWidth: number
     mode: NoteMode
     leftOpen: boolean
     paneOpen: boolean
@@ -137,7 +139,7 @@
         <span class="crumb" class:last={index === shownCrumbs.length - 1}>{crumb}</span>
       {/each}
     </nav>
-    <ModeSwitch {mode} {windowClass} onchange={onmode} />
+    <ModeSwitch {mode} {windowClass} {noteWidth} onchange={onmode} />
     <div class="more">
       <button
         type="button"

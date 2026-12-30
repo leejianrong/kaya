@@ -7,8 +7,10 @@
  * - **read**: the rendered note alone.
  * - **edit**: the editor alone.
  * - **split**: editor and preview side by side. Only at `expanded` — two columns below 840px are two
- *   cramped columns — so the segment is *hidden* there, not disabled (the convention the sidebar's
- *   tree toggle already uses while a search is on).
+ *   cramped columns — and only while the note column is at least {@link SPLIT_MIN_NOTE_PX} wide
+ *   (KAY-179: at 1024px a 272px list and a 300px pane left the editor 140px). The segment is
+ *   *hidden* otherwise, not disabled (the convention the sidebar's tree toggle already uses while a
+ *   search is on). A remembered Split is not rewritten when it is hidden, so it returns at width.
  */
 
 import type { WindowClass } from './windowClass'
@@ -18,12 +20,24 @@ export type NoteMode = 'read' | 'edit' | 'split'
 /** In switch order. */
 export const MODES: readonly NoteMode[] = ['read', 'edit', 'split']
 
-export function modeAvailable(mode: NoteMode, windowClass: WindowClass): boolean {
-  return mode !== 'split' || windowClass === 'expanded'
+/** Below this a split gives the editor about half of it: too little to type in (KAY-179). */
+export const SPLIT_MIN_NOTE_PX = 480
+
+/** What is left for the note once the list and a beside-pane have taken their widths. */
+export function noteColumnWidth(viewport: number, left: number, right: number): number {
+  return viewport - left - right
 }
 
-export function availableModes(windowClass: WindowClass): NoteMode[] {
-  return MODES.filter((mode) => modeAvailable(mode, windowClass))
+/** `noteWidth` is the note column's width in CSS px; omitted, only the window class decides. */
+export function modeAvailable(mode: NoteMode, windowClass: WindowClass, noteWidth?: number): boolean {
+  if (mode !== 'split') {
+    return true
+  }
+  return windowClass === 'expanded' && (noteWidth === undefined || noteWidth >= SPLIT_MIN_NOTE_PX)
+}
+
+export function availableModes(windowClass: WindowClass, noteWidth?: number): NoteMode[] {
+  return MODES.filter((mode) => modeAvailable(mode, windowClass, noteWidth))
 }
 
 /**

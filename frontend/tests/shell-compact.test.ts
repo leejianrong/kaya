@@ -301,4 +301,24 @@ describe('the compact shell', () => {
       host.querySelector('[data-testid="toggle-details"]')!.getAttribute('aria-expanded'),
     ).toBe('true')
   })
+
+  it('at 1024px, opening the pane hides Split and shows Edit, and closing it brings Split back (KAY-179)', async () => {
+    vi.stubGlobal('innerWidth', 1024)
+    localStorage.setItem('kaya.noteMode.expanded', 'split')
+    await open('/notes/NOTE-6', 1024)
+
+    expect(host.querySelector('.split')!.getAttribute('data-mode')).toBe('split')
+    expect(host.querySelector('[data-testid="mode-split"]')).not.toBeNull()
+
+    host.querySelector<HTMLButtonElement>('[data-testid="toggle-details"]')!.click()
+    flushSync()
+    expect(host.querySelector('.split')!.getAttribute('data-mode')).toBe('edit')
+    expect(host.querySelector('[data-testid="mode-split"]')).toBeNull()
+    // Hidden, not forgotten: the remembered choice is untouched.
+    expect(localStorage.getItem('kaya.noteMode.expanded')).toBe('split')
+
+    host.querySelector<HTMLButtonElement>('[data-testid="toggle-details"]')!.click()
+    flushSync()
+    expect(host.querySelector('.split')!.getAttribute('data-mode')).toBe('split')
+  })
 })

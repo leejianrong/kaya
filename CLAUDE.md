@@ -105,7 +105,7 @@ unit-tested without a browser, decide everything; components only consume them.
   covers it). Touch targets are >= 44px; the graph's SVG nodes are the known exception. `viewport-fit=cover`
   is set and `.shell` pads the safe-area insets.
 - **`lib/noteMode.ts`** owns Read | Edit | Split (`ModeSwitch.svelte`). It replaced the Preview
-  toggle, which is gone. Split exists only at `expanded` and is *hidden*, never disabled, below 840;
+  toggle, which is gone. Split exists only at `expanded`, and only while the note column is >= 480px (`SPLIT_MIN_NOTE_PX`, KAY-179: list + pane at 1024 left 140px), and is *hidden*, never disabled, otherwise (the remembered choice is not rewritten);
   expanded opens in Edit, narrower opens a saved note in Read and a just-created one in Edit. The mode
   changes the layout around `EditorPane`, never its mount.
 - **`lib/panels.ts`** owns the side-panel widths (KAY-165): list 200-460 (default 300), pane 240-480
