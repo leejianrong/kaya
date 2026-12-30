@@ -415,11 +415,12 @@ class AttachmentRead(BaseModel):
 class GraphNode(BaseModel):
     """One note, as a graph node — KAN-1050's `/graph`.
 
-    Three fields, no more: what a diagram needs to draw a node and let a click navigate to it.
+    Four fields, no more: what a diagram needs to draw a node and let a click navigate to it.
     ``ref`` rather than ``id`` (ADR 0008 — a note's identity is its ref, never its numeric id, and
     the frontend's ``navigate()``/``routeHref()`` already take refs, not ids). ``title`` for the
-    label. ``path`` is included because a future grouping-by-folder view is the obvious next cut of
-    this same graph, and it costs nothing to carry now — dropping an unused field later is free,
+    label. ``workspace_id`` (null: personal) lets a view tell containers apart.
+    ``path`` is included because a future grouping-by-folder view is the obvious next cut of this
+    same graph, and it costs nothing to carry now — dropping an unused field later is free,
     inventing a second graph read to add one field is not.
     """
 
@@ -428,6 +429,7 @@ class GraphNode(BaseModel):
     ref: str
     title: str
     path: str
+    workspace_id: int | None = None
 
 
 class GraphEdge(BaseModel):

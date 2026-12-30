@@ -44,6 +44,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
 from app.api.concurrency import enforce_precondition
+from app.api.container_filter import ContainerScope
 from app.api.paging import (
     DEFAULT_LIMIT,
     PageCursor,
@@ -169,6 +170,7 @@ def list_notes(
     principal: CurrentPrincipal,
     session: DbSession,
     term: SearchTerm,
+    container: ContainerScope,
     response: Response,
     limit: PageLimit = DEFAULT_LIMIT,
     cursor: PageCursor = None,
@@ -206,6 +208,9 @@ def list_notes(
     ``next_cursor`` (also the ``X-Next-Cursor`` header, as pandan's) is ``null`` on the last one.
     The cursor carries ``q`` and the order's last ``(key, id)``; see ``app/api/paging.py``. One more
     row than asked is fetched to know whether a next page exists, so no ``COUNT`` runs.
+
+    ``?workspace_id=<id>|personal`` narrows to one container (``container_filter.py``), bound into
+    the cursor like ``q``. A search composes with it.
     """
     rank = None if term is None else search_rank(term)
     statement = (
@@ -213,8 +218,11 @@ def list_notes(
         if term is None
         else notes_matching(principal, term)
     )
+    if container.clause is not None:
+        statement = statement.where(container.clause)
+    scope = container.scope("notes")
     if cursor is not None:
-        key, last_id = decode_cursor(cursor, term)
+        key, last_id = decode_cursor(cursor, term, scope)
         statement = statement.where(
             after_key(Note.updated_at if rank is None else rank, key, last_id)
         )
@@ -224,10 +232,10 @@ def list_notes(
         notes = notes[:limit]
         last = notes[-1]
         if rank is None:
-            next_cursor = encode_cursor(None, last.updated_at, last.id)
+            next_cursor = encode_cursor(None, last.updated_at, last.id, scope)
         else:
             last_rank = session.scalar(select(rank).where(Note.id == last.id))
-            next_cursor = encode_cursor(term, float(last_rank), last.id)
+            next_cursor = encode_cursor(term, float(last_rank), last.id, scope)
         response.headers["X-Next-Cursor"] = next_cursor
     return NoteList(notes=[NoteRead.of(note) for note in notes], next_cursor=next_cursor)
 
@@ -236,6 +244,7 @@ def list_notes(
 def list_trash(
     principal: CurrentPrincipal,
     session: DbSession,
+    container: ContainerScope,
     response: Response,
     limit: PageLimit = DEFAULT_LIMIT,
     cursor: PageCursor = None,
@@ -244,14 +253,17 @@ def list_trash(
     ``GET /notes`` with the same default and cap. Declared **before** ``/notes/{ref}`` so ``trash``
     is not parsed as a ref. ``deleted_at DESC, id DESC``; the cursor is scoped to the trash."""
     statement = notes_in_trash(principal).order_by(Note.deleted_at.desc(), Note.id.desc())
+    if container.clause is not None:
+        statement = statement.where(container.clause)
+    scope = container.scope("trash")
     if cursor is not None:
-        key, last_id = decode_cursor(cursor, None, "trash")
+        key, last_id = decode_cursor(cursor, None, scope)
         statement = statement.where(after_key(Note.deleted_at, key, last_id))
     notes = list(session.scalars(statement.limit(limit + 1)))
     next_cursor = None
     if len(notes) > limit:
         notes = notes[:limit]
-        next_cursor = encode_cursor(None, notes[-1].deleted_at, notes[-1].id, "trash")
+        next_cursor = encode_cursor(None, notes[-1].deleted_at, notes[-1].id, scope)
         response.headers["X-Next-Cursor"] = next_cursor
     return TrashList(
         notes=[TrashedNoteRead.model_validate(note) for note in notes], next_cursor=next_cursor

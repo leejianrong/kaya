@@ -154,13 +154,18 @@ def _text_limit() -> int:
 
 @server.tool()
 def list_notes(
-    fields: list[str] | None = None, cursor: str | None = None, limit: int | None = None
+    fields: list[str] | None = None,
+    cursor: str | None = None,
+    limit: int | None = None,
+    workspace: int | None = None,
+    personal: bool = False,
 ) -> dict[str, Any]:
     """List the caller's notes, newest first, one page at a time (default 50, `limit` 1-200). When
     the result has a `next_cursor`, pass it back as `cursor` for the next page. `fields` narrows the
-    result (ADR 0004/0006)."""
+    result (ADR 0004/0006). `workspace` (an id from `list_workspaces`) or `personal=True` limits it
+    to one container; neither lists everything you can read, and a cursor needs the same filter."""
     try:
-        payload = tools.list_notes(cursor, limit)
+        payload = tools.list_notes(cursor, limit, workspace, personal)
         return render(payload, fields=fields, text_limit=_text_limit(), fmt="data")
     except KayaError as failure:
         _fail(failure)
@@ -220,12 +225,15 @@ def search_notes(
     fields: list[str] | None = None,
     cursor: str | None = None,
     limit: int | None = None,
+    workspace: int | None = None,
+    personal: bool = False,
 ) -> dict[str, Any]:
     """Notes matching `q`, ranked by relevance (KAN-558) — the same shape `list_notes` returns,
     because `KayaClient.list_notes` is the one call both verbs make (KAN-559). Paged like
-    `list_notes`: pass `next_cursor` back as `cursor` with the same `q`."""
+    `list_notes`: pass `next_cursor` back as `cursor` with the same `q`. `workspace` or
+    `personal=True` searches one container, as on `list_notes`."""
     try:
-        payload = tools.search_notes(q, cursor, limit)
+        payload = tools.search_notes(q, cursor, limit, workspace, personal)
         return render(payload, fields=fields, text_limit=_text_limit(), fmt="data")
     except KayaError as failure:
         _fail(failure)

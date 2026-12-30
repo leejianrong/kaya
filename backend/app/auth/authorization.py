@@ -222,6 +222,19 @@ def _readable_by(principal: Principal) -> ColumnElement[bool]:
     )
 
 
+def in_workspace(workspace_id: int | None) -> ColumnElement[bool]:
+    """A container filter to ``.where()`` onto a statement that already starts at
+    ``notes_visible_to``/``notes_in_trash``: one workspace, or (``None``) the personal space.
+
+    Narrows only. The caller's readability clause is still on the statement, so naming a workspace
+    they are not in yields nothing rather than reaching it (the route answers that with a 404
+    before ever getting here).
+    """
+    if workspace_id is None:
+        return Note.workspace_id.is_(None)
+    return Note.workspace_id == workspace_id
+
+
 def notes_in_trash(principal: Principal) -> Select[tuple[Note]]:
     """KAY-139: the trashed notes the caller could read, and no others. The one list query that
     wants ``deleted_at IS NOT NULL``; every other list goes through ``notes_visible_to``, which

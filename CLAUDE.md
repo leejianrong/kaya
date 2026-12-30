@@ -172,6 +172,10 @@ These have tests; you will meet them as a failing build otherwise. Full accounts
   reachable **only** through a `workspace_member` role, and `note.owner_id` there is provenance that
   grants nothing. A `path` is relative to its container, a wikilink resolves only inside its source
   note's container (`in_container`), and a note list is `notes_visible_to` and nothing else.
+- **`?workspace_id=<id>|personal` narrows a list, never widens it** (KAY-175; `GET /notes`, `/notes/trash`,
+  `/graph`; `app/api/container_filter.py`). It is a `.where()` (`in_workspace`) on top of
+  `notes_visible_to`/`notes_in_trash`, a non-member workspace is `404 workspace_not_found`, and the value
+  is bound into the keyset cursor's scope like `q`. `kaya note list|trash --workspace ID | --personal`.
 - **A `PATCH` is guarded only if `if_updated_at` is sent, and only over `body`** (ADR 0009). The CLI's
   only guard flag is `--if-updated-at`; there is no `--force`, and the client never fetches the
   precondition itself.

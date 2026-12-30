@@ -32,6 +32,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
+from app.api.container_filter import ContainerScope
 from app.api.schemas import GraphEdge, GraphNode, GraphRead
 from app.auth import Principal, get_principal, notes_graph_edges, notes_visible_to
 from app.db import get_session
@@ -65,7 +66,10 @@ def graph_read(notes: Iterable[Note], edges: Iterable[tuple[int, int]]) -> Graph
     ``/links`` renders instead of raising.
     """
     by_id = {note.id: note for note in notes}
-    nodes = [GraphNode(ref=note.ref, title=note.title, path=note.path) for note in by_id.values()]
+    nodes = [
+        GraphNode(ref=note.ref, title=note.title, path=note.path, workspace_id=note.workspace_id)
+        for note in by_id.values()
+    ]
 
     resolved_edges: list[GraphEdge] = []
     for source_id, target_id in edges:
@@ -79,7 +83,9 @@ def graph_read(notes: Iterable[Note], edges: Iterable[tuple[int, int]]) -> Graph
 
 
 @router.get("/graph", summary="The caller's notes and the wikilinks between them")
-def read_graph(principal: CurrentPrincipal, session: DbSession) -> GraphRead:
+def read_graph(
+    principal: CurrentPrincipal, session: DbSession, container: ContainerScope
+) -> GraphRead:
     """Every note the caller owns, and every resolved note-to-note wikilink among them.
 
     Two queries, both owner-scoped, both composed rather than written here: the nodes are
@@ -87,9 +93,16 @@ def read_graph(principal: CurrentPrincipal, session: DbSession) -> GraphRead:
     first, with the same ``id`` tie-break, so a re-fetch of an unchanged graph does not reorder its
     nodes for no reason — and the edges are ``notes_graph_edges``. ``graph_read`` does the rest.
 
+    ``?workspace_id=<id>|personal`` narrows both queries to one container; links never cross
+    containers (ADR 0017), and ``graph_read`` drops any edge whose end is not a node anyway.
+
     A caller with no notes gets ``{"nodes": [], "edges": []}`` — an empty graph is not an error.
     """
     statement = notes_visible_to(principal).order_by(Note.updated_at.desc(), Note.id.desc())
+    edge_statement = notes_graph_edges(principal)
+    if container.clause is not None:
+        statement = statement.where(container.clause)
+        edge_statement = edge_statement.where(container.clause)
     notes = session.scalars(statement)
-    edges = session.execute(notes_graph_edges(principal)).all()
+    edges = session.execute(edge_statement).all()
     return graph_read(notes, edges)

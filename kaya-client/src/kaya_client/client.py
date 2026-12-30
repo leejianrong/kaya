@@ -315,6 +315,17 @@ an ordinary ``note`` entity, not a new noun, because the record this returns is 
 other respect and `note get <ref>` on it behaves identically."""
 
 
+def _container_filter(workspace_id: int | None, personal: bool) -> tuple[tuple[str, object], ...]:
+    """``?workspace_id=`` for a list read: the id, ``personal``, or nothing at all. Naming both is
+    a usage error here rather than a guess; the API owns what the value means (404 for a workspace
+    the caller is not in)."""
+    if workspace_id is not None and personal:
+        raise UsageError("name a workspace or personal, not both", arg=WORKSPACE_ID_FIELD)
+    if personal:
+        return ((WORKSPACE_ID_FIELD, "personal"),)
+    return ((WORKSPACE_ID_FIELD, workspace_id),) if workspace_id is not None else ()
+
+
 class KayaClient:
     """A caller's session against one kaya deployment.
 
@@ -353,7 +364,13 @@ class KayaClient:
     # ---------------------------------------------------------------- verbs
 
     def list_notes(
-        self, q: str | None = None, *, cursor: str | None = None, limit: int | None = None
+        self,
+        q: str | None = None,
+        *,
+        workspace_id: int | None = None,
+        personal: bool = False,
+        cursor: str | None = None,
+        limit: int | None = None,
     ) -> Payload:
         """Every note the caller owns, newest first — or, with ``q``, the ones that match it.
 
@@ -381,10 +398,19 @@ class KayaClient:
         ``cursor`` and ``limit`` are forwarded verbatim and only when given, so a plain call is
         still the byte-identical request. The cursor is bound to ``q`` server-side, so pass the same
         ``q`` with it. Callers that need *every* note use ``every_note``.
+
+        ``workspace_id`` or ``personal=True`` (KAY-175) narrows to one container, sent as
+        ``?workspace_id=<id>|personal``; neither (the default) adds nothing, so the request is the
+        one it always was. The cursor is bound to the filter too, so pass the same one with it.
         """
         params = {
             name: value
-            for name, value in ((QUERY_PARAM, q), ("cursor", cursor), ("limit", limit))
+            for name, value in (
+                (QUERY_PARAM, q),
+                *_container_filter(workspace_id, personal),
+                ("cursor", cursor),
+                ("limit", limit),
+            )
             if value is not None
         }
         path = f"{NOTES_PATH}?{urlencode(params)}" if params else NOTES_PATH
@@ -656,12 +682,20 @@ class KayaClient:
             prose_fields=NOTE_PROSE_FIELDS,
         )
 
-    def list_trash(self, *, cursor: str | None = None, limit: int | None = None) -> Payload:
+    def list_trash(
+        self,
+        *,
+        workspace_id: int | None = None,
+        personal: bool = False,
+        cursor: str | None = None,
+        limit: int | None = None,
+    ) -> Payload:
         """``GET /api/v1/notes/trash``: one page of trashed notes, newest-trashed first, with
         ``deleted_at`` in the row. Paged exactly like ``list_notes`` (``next_cursor`` on the
         payload). The noun is ``trashed note`` so ``hints`` (keyed on ``note``) offers nothing: a
-        trashed note cannot be ``note get``-ed."""
-        pairs = (("cursor", cursor), ("limit", limit))
+        trashed note cannot be ``note get``-ed. ``workspace_id``/``personal`` narrow it as on
+        ``list_notes``."""
+        pairs = (*_container_filter(workspace_id, personal), ("cursor", cursor), ("limit", limit))
         params = {name: value for name, value in pairs if value is not None}
         path = f"{NOTES_PATH}{TRASH_SEGMENT}" + (f"?{urlencode(params)}" if params else "")
         body = self._request("GET", path)
