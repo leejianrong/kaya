@@ -1666,6 +1666,10 @@ import { watchViewport } from './lib/viewport'
 
   .shell.desktop > .list-panel {
     background: var(--surface-container);
+  }
+
+  /* Not while collapsed (`inert`): the panel is 0px wide and a border would leave a 1px sliver. */
+  .shell.desktop > .list-panel:not([inert]) {
     border-right: 1px solid var(--outline-variant);
   }
 
