@@ -30,6 +30,8 @@ ALICE_ID = uuid.UUID("11111111-1111-4111-8111-111111111111")
 BOB_ID = uuid.UUID("22222222-2222-4222-8222-222222222222")
 
 NOTES = "/api/v1/notes"
+PNG = b"\x89PNG\r\n\x1a\n"
+WEBP = b"RIFF\x00\x00\x00\x00WEBPVP8 "
 
 
 class FakeObjectStorage:
@@ -148,7 +150,7 @@ def upload(
     token: str = ALICE_TOKEN,
     *,
     filename: str = "photo.png",
-    content: bytes = b"pretend-image-bytes",
+    content: bytes = PNG + b"pretend-image-bytes",
     content_type: str = "image/png",
 ) -> Any:
     return client.post(
@@ -171,7 +173,7 @@ def test_uploading_streams_to_storage_and_returns_a_markdown_reference(
     assert response.status_code == 201, response.text
     body = response.json()
     assert body["content_type"] == "image/png"
-    assert body["size_bytes"] == len(b"pretend-image-bytes")
+    assert body["size_bytes"] == len(PNG + b"pretend-image-bytes")
     assert body["markdown"] == f"![photo.png](/api/v1/notes/{note['ref']}/attachments/{body['id']})"
     assert len(storage.put_calls) == 1
     (key, content_type) = storage.put_calls[0]
@@ -260,18 +262,140 @@ def test_an_oversized_upload_is_413_and_never_reaches_storage(
     assert storage.put_calls == []
 
 
+def test_a_declared_content_length_over_the_cap_is_413_before_the_body_is_parsed(
+    client: Any, storage: FakeObjectStorage
+) -> None:
+    import os
+
+    from app.config import get_settings
+
+    note = create_note(client)
+    os.environ["KAYA_R2_UPLOAD_MAX_BYTES"] = "4"
+    get_settings.cache_clear()
+    try:
+        response = client.post(
+            f"{NOTES}/{note['ref']}/attachments",
+            headers={**auth(), "Content-Length": str(10 * 1024 * 1024)},
+            content=b"x",
+        )
+    finally:
+        os.environ.pop("KAYA_R2_UPLOAD_MAX_BYTES", None)
+        get_settings.cache_clear()
+
+    assert response.status_code == 413
+    assert response.json()["error"]["code"] == "attachment_too_large"
+    assert storage.put_calls == []
+
+
+# --- KAY-231: content-type allowlist ----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("filename", "content", "content_type"),
+    [
+        ("a.svg", b"<svg xmlns='http://www.w3.org/2000/svg'><script/></svg>", "image/svg+xml"),
+        ("a.html", b"<script>alert(1)</script>", "text/html"),
+        ("a.exe", b"MZ\x90\x00", "application/x-msdownload"),
+        ("a", b"bytes", "application/octet-stream"),
+    ],
+)
+def test_a_type_outside_the_allowlist_is_415_and_never_reaches_storage(
+    client: Any, storage: FakeObjectStorage, filename: str, content: bytes, content_type: str
+) -> None:
+    note = create_note(client)
+
+    response = upload(
+        client, note["ref"], filename=filename, content=content, content_type=content_type
+    )
+
+    assert response.status_code == 415
+    assert response.json()["error"]["code"] == "attachment_type_not_allowed"
+    assert storage.put_calls == []
+
+
+@pytest.mark.parametrize(
+    ("content", "content_type"),
+    [
+        (b"<script>alert(1)</script>", "image/png"),
+        (b"<html>", "application/pdf"),
+        (b"\xff\xfe\x00binary\x80\x81" * 20, "text/plain"),
+    ],
+)
+def test_a_spoofed_type_is_415_and_never_reaches_storage(
+    client: Any, storage: FakeObjectStorage, content: bytes, content_type: str
+) -> None:
+    note = create_note(client)
+
+    response = upload(client, note["ref"], content=content, content_type=content_type)
+
+    assert response.status_code == 415
+    assert response.json()["error"]["code"] == "attachment_type_mismatch"
+    assert storage.put_calls == []
+
+
+def test_a_pdf_and_a_text_file_upload_and_download_as_attachments(client: Any) -> None:
+    note = create_note(client)
+    pdf = upload(
+        client,
+        note["ref"],
+        filename="a.pdf",
+        content=b"%PDF-1.7 body",
+        content_type="application/pdf",
+    )
+    txt = upload(
+        client, note["ref"], filename="a.txt", content="héllo".encode(), content_type="text/plain"
+    )
+    assert pdf.status_code == txt.status_code == 201
+
+    for created, expected in ((pdf, b"%PDF-1.7 body"), (txt, "héllo".encode())):
+        fetched = client.get(
+            f"{NOTES}/{note['ref']}/attachments/{created.json()['id']}", headers=auth()
+        )
+        assert fetched.content == expected
+        assert fetched.headers["content-disposition"] == "attachment"
+        assert fetched.headers["x-content-type-options"] == "nosniff"
+
+
+def test_an_image_is_served_inline_with_nosniff_and_a_sandbox_csp(client: Any) -> None:
+    note = create_note(client)
+    created = upload(client, note["ref"])
+
+    fetched = client.get(
+        f"{NOTES}/{note['ref']}/attachments/{created.json()['id']}", headers=auth()
+    )
+
+    assert fetched.headers["content-disposition"] == "inline"
+    assert fetched.headers["x-content-type-options"] == "nosniff"
+    assert "sandbox" in fetched.headers["content-security-policy"]
+
+
+def test_a_content_type_with_parameters_is_accepted(client: Any) -> None:
+    note = create_note(client)
+    response = upload(
+        client,
+        note["ref"],
+        filename="n.md",
+        content=b"# hi",
+        content_type="text/markdown; charset=utf-8",
+    )
+    assert response.status_code == 201
+    assert response.json()["content_type"] == "text/markdown"
+
+
 # --- render: KAN-1068 ------------------------------------------------------------------------
 
 
 def test_fetching_an_attachment_returns_its_bytes_and_content_type(client: Any) -> None:
     note = create_note(client)
-    created = upload(client, note["ref"], content=b"the actual bytes", content_type="image/webp")
+    created = upload(
+        client, note["ref"], content=WEBP + b"the actual bytes", content_type="image/webp"
+    )
     attachment_id = created.json()["id"]
 
     response = client.get(f"{NOTES}/{note['ref']}/attachments/{attachment_id}", headers=auth())
 
     assert response.status_code == 200
-    assert response.content == b"the actual bytes"
+    assert response.content == WEBP + b"the actual bytes"
     assert response.headers["content-type"].startswith("image/webp")
 
 
@@ -337,7 +461,7 @@ def test_an_attachment_is_unreachable_through_a_note_that_does_not_own_it(
     """
     alice_note = create_note(client, ALICE_TOKEN, title="Alice's private note")
     alice_upload = upload(
-        client, alice_note["ref"], token=ALICE_TOKEN, content=b"alices-secret-diagram"
+        client, alice_note["ref"], token=ALICE_TOKEN, content=PNG + b"alices-secret-diagram"
     )
     assert alice_upload.status_code == 201, alice_upload.text
     alice_attachment_id = alice_upload.json()["id"]
