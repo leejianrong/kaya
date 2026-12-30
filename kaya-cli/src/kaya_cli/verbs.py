@@ -138,6 +138,8 @@ TRASH = "trash"
 RESTORE = "restore"
 PURGE = "purge"
 TREE = "tree"
+OUTLINE = "outline"
+APPEND = "append"
 EXPORT = "export"
 IMPORT = "import"
 
@@ -271,7 +273,22 @@ def _note_list(client: KayaClient, args: Namespace) -> Payload:
 
 
 def _note_get(client: KayaClient, args: Namespace) -> Payload:
-    return client.get_note(args.ref)
+    return client.get_note(args.ref, section=args.section)
+
+
+def _note_outline(client: KayaClient, args: Namespace) -> Payload:
+    """`note outline <ref>` (KAY-220): the heading map; the parsing is the client's."""
+    return client.note_outline(args.ref)
+
+
+def _note_append(client: KayaClient, args: Namespace) -> Payload:
+    """`note append <ref> [--section H]` (KAY-220): one client call; the text is `--body`'s."""
+    text = resolve_body(args)
+    if text is None:
+        raise UsageError("name the text to append with --body or --body-file", arg="body")
+    return client.append_to_note(
+        args.ref, text, section=args.section, if_updated_at=args.if_updated_at
+    )
 
 
 def _note_create(client: KayaClient, args: Namespace) -> Payload:
@@ -285,6 +302,17 @@ def _note_create(client: KayaClient, args: Namespace) -> Payload:
 
 
 def _note_edit(client: KayaClient, args: Namespace) -> Payload:
+    if args.section is not None:
+        text = resolve_body(args)
+        if text is None or args.title is not None or args.path is not None:
+            raise UsageError(
+                "--section replaces one section: give --body or --body-file, and no "
+                "--title or --path",
+                arg="section",
+            )
+        return client.edit_section(
+            args.ref, args.section, text, if_updated_at=args.if_updated_at
+        )
     return client.update_note(
         args.ref,
         title=args.title,
@@ -537,6 +565,8 @@ VERBS: Mapping[tuple[str | None, str | None], Verb] = {
     (NOTE, RESTORE): _note_restore,
     (NOTE, PURGE): _note_purge,
     (NOTE, TREE): _note_tree,
+    (NOTE, OUTLINE): _note_outline,
+    (NOTE, APPEND): _note_append,
     (NOTE, EXPORT): _note_export,
     (NOTE, IMPORT): _note_import,
     (LINKS, None): _links,

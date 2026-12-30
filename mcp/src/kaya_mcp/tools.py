@@ -29,7 +29,7 @@ near this repository.
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from kaya_client import KayaClient, Payload, api_url, open_client
+from kaya_client import KayaClient, Payload, UsageError, api_url, open_client
 
 from kaya_mcp.request_auth import get_request_token
 
@@ -60,10 +60,17 @@ def list_notes(
         )
 
 
-def get_note(ref: str) -> Payload:
-    """`get_note`: one note. The ref reaches the API untouched (ADR 0008)."""
+def get_note(ref: str, section: str | None = None) -> Payload:
+    """`get_note`: one note, or with `section` only that heading's section (KAY-220). The ref
+    reaches the API untouched (ADR 0008)."""
     with _client() as client:
-        return client.get_note(ref)
+        return client.get_note(ref, section=section)
+
+
+def note_outline(ref: str) -> Payload:
+    """`note_outline` (ADR 0019, KAY-220): the heading map, so a caller reads one section."""
+    with _client() as client:
+        return client.note_outline(ref)
 
 
 def create_note(title: str, *, body: str | None, path: str | None) -> Payload:
@@ -80,11 +87,36 @@ def edit_note(
     path: str | None,
     if_updated_at: str | None,
     format: bool = False,  # noqa: A002 - the wire field's own name, same as the client's
+    section: str | None = None,
+    append: str | None = None,
 ) -> Payload:
     """`edit_note`: a `PATCH`, guarded only when `if_updated_at` is given (ADR 0009).
 
     `format` (KAN-1816) is the same `PATCH` with the server's formatter on — `kaya note format`'s
-    request. A format-only call is `ref` + `format=True` (+ the precondition)."""
+    request. A format-only call is `ref` + `format=True` (+ the precondition).
+
+    `section` / `append` (KAY-220, ADR 0019's operation list) are the same two edits as
+    `kaya note edit --section` and `kaya note append`: `section` + `body` replaces that section,
+    `append` adds text at the end of the note or of `section`. Each is a read then one guarded
+    `PATCH`, and each refuses a field it would silently ignore."""
+    if section is not None or append is not None:
+        stray = [n for n, v in (("title", title), ("path", path)) if v is not None]
+        if append is not None and body is not None:
+            stray.append("body")
+        if stray or (append is None and body is None):
+            raise UsageError(
+                "`section` with `body` replaces a section, and `append` (with an optional "
+                "`section`) adds text; neither takes title or path, and `append` takes no body",
+                arg="section" if section is not None else "append",
+            )
+        with _client() as client:
+            if append is not None:
+                return client.append_to_note(
+                    ref, append, section=section, if_updated_at=if_updated_at, format=format
+                )
+            return client.edit_section(
+                ref, str(section), str(body), if_updated_at=if_updated_at, format=format
+            )
     with _client() as client:
         return client.update_note(
             ref,
