@@ -43,6 +43,15 @@ class FakeObjectStorage:
         self.put_calls: list[tuple[str, str]] = []
         self.get_calls: list[str] = []
         self.available = True
+        self.delete_calls: list[str] = []
+
+    def delete(self, key: str) -> None:
+        from app.integrations.storage import ObjectStorageUnavailable
+
+        self.delete_calls.append(key)
+        if not self.available:
+            raise ObjectStorageUnavailable("https://r2.invalid is unreachable")
+        self.objects.pop(key, None)
 
     def put(self, key: str, body: Any, *, content_type: str) -> None:
         from app.integrations.storage import ObjectStorageUnavailable
@@ -86,7 +95,11 @@ def client(database_url: str, storage: FakeObjectStorage) -> Iterator[Any]:
 
     from app.auth.principal import Principal
     from app.db import get_sessionmaker
-    from app.integrations.dependencies import get_object_storage, reset_object_storage
+    from app.integrations.dependencies import (
+        get_object_storage,
+        get_optional_object_storage,
+        reset_object_storage,
+    )
     from app.main import app
 
     command.upgrade(_alembic_config(), "head")
@@ -110,6 +123,7 @@ def client(database_url: str, storage: FakeObjectStorage) -> Iterator[Any]:
     }
     override_get_principal(app, known_principals)
     app.dependency_overrides[get_object_storage] = lambda: storage
+    app.dependency_overrides[get_optional_object_storage] = lambda: storage
     try:
         with TestClient(app) as test_client:
             yield test_client
@@ -475,3 +489,63 @@ def test_the_caller_own_bearer_never_reaches_storage_as_a_credential(
     upload(client, note["ref"])
 
     assert all(ALICE_TOKEN not in str(call) for call in storage.put_calls)
+
+
+# --- KAY-232: blobs go on purge, not on soft delete ----------------------------------------------
+
+
+def _attachment_rows() -> int:
+    from sqlalchemy import text
+
+    from app.db import get_sessionmaker
+
+    with get_sessionmaker()() as session:
+        return session.execute(text("SELECT count(*) FROM attachment")).scalar_one()
+
+
+def test_trash_and_restore_keep_the_objects_and_purge_removes_them(
+    client: Any, storage: FakeObjectStorage
+) -> None:
+    note = create_note(client)
+    created = upload(client, note["ref"])
+    path = f"{NOTES}/{note['ref']}"
+
+    assert client.delete(path, headers=auth()).status_code == 204
+    assert storage.delete_calls == [] and len(storage.objects) == 1
+    assert client.post(f"{path}/restore", headers=auth()).status_code == 200
+    fetched = client.get(f"{path}/attachments/{created.json()['id']}", headers=auth())
+    assert fetched.status_code == 200
+
+    client.delete(path, headers=auth())
+    assert client.delete(f"{path}/purge", headers=auth()).status_code == 204
+    assert storage.objects == {}
+    assert len(storage.delete_calls) == 1
+    assert _attachment_rows() == 0
+
+
+def test_purge_succeeds_when_storage_is_down_and_leaves_the_orphan(
+    client: Any, storage: FakeObjectStorage
+) -> None:
+    note = create_note(client)
+    upload(client, note["ref"])
+    path = f"{NOTES}/{note['ref']}"
+    client.delete(path, headers=auth())
+    storage.available = False
+
+    assert client.delete(f"{path}/purge", headers=auth()).status_code == 204
+
+    assert client.get(path, headers=auth()).status_code == 404
+    assert _attachment_rows() == 0
+    assert len(storage.objects) == 1
+
+
+def test_purging_a_note_without_attachments_never_touches_storage(
+    client: Any, storage: FakeObjectStorage
+) -> None:
+    note = create_note(client)
+    path = f"{NOTES}/{note['ref']}"
+    client.delete(path, headers=auth())
+    storage.available = False
+
+    assert client.delete(f"{path}/purge", headers=auth()).status_code == 204
+    assert storage.delete_calls == []
