@@ -338,7 +338,7 @@ def test_a_pdf_and_a_text_file_upload_and_download_as_attachments(client: Any) -
             f"{NOTES}/{note['ref']}/attachments/{created.json()['id']}", headers=auth()
         )
         assert fetched.content == expected
-        assert fetched.headers["content-disposition"] == "attachment"
+        assert fetched.headers["content-disposition"].startswith("attachment")
         assert fetched.headers["x-content-type-options"] == "nosniff"
 
 
@@ -350,7 +350,7 @@ def test_an_image_is_served_inline_with_nosniff_and_a_sandbox_csp(client: Any) -
         f"{NOTES}/{note['ref']}/attachments/{created.json()['id']}", headers=auth()
     )
 
-    assert fetched.headers["content-disposition"] == "inline"
+    assert fetched.headers["content-disposition"].startswith("inline")
     assert fetched.headers["x-content-type-options"] == "nosniff"
     assert "sandbox" in fetched.headers["content-security-policy"]
 
@@ -475,3 +475,56 @@ def test_the_caller_own_bearer_never_reaches_storage_as_a_credential(
     upload(client, note["ref"])
 
     assert all(ALICE_TOKEN not in str(call) for call in storage.put_calls)
+
+
+# --- KAY-228: names, file links and the listing ---------------------------------------------------
+
+
+def test_a_file_upload_returns_a_link_and_a_name_an_image_returns_an_image(client: Any) -> None:
+    note = create_note(client)
+
+    pdf = upload(
+        client,
+        note["ref"],
+        filename="../Q3 [report].pdf",
+        content=b"%PDF-1.7",
+        content_type="application/pdf",
+    ).json()
+    image = upload(client, note["ref"]).json()
+
+    assert pdf["filename"] == "Q3 [report].pdf"
+    assert (
+        pdf["markdown"] == f"[Q3 report.pdf](/api/v1/notes/{note['ref']}/attachments/{pdf['id']})"
+    )
+    assert image["markdown"].startswith("![photo.png](")
+
+
+def test_a_download_carries_the_recorded_filename(client: Any) -> None:
+    note = create_note(client)
+    created = upload(
+        client,
+        note["ref"],
+        filename="résumé.pdf",
+        content=b"%PDF-1",
+        content_type="application/pdf",
+    ).json()
+
+    fetched = client.get(f"{NOTES}/{note['ref']}/attachments/{created['id']}", headers=auth())
+
+    assert fetched.headers["content-disposition"] == (
+        "attachment; filename*=UTF-8''r%C3%A9sum%C3%A9.pdf"
+    )
+
+
+def test_the_listing_is_scoped_to_the_note_and_to_readers(client: Any) -> None:
+    mine = create_note(client)
+    other = create_note(client, title="other")
+    upload(client, mine["ref"], filename="a.png")
+    upload(client, mine["ref"], filename="b.png")
+    upload(client, other["ref"], filename="c.png")
+
+    listed = client.get(f"{NOTES}/{mine['ref']}/attachments", headers=auth())
+    forbidden = client.get(f"{NOTES}/{mine['ref']}/attachments", headers=auth(BOB_TOKEN))
+
+    assert [a["filename"] for a in listed.json()] == ["a.png", "b.png"]
+    assert forbidden.status_code == 403

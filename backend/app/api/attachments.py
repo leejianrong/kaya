@@ -18,6 +18,7 @@ a referrer header — the same argument CLAUDE.md makes for the bearer staying i
 from collections.abc import Callable, Coroutine
 from pathlib import PurePosixPath
 from typing import Annotated, Any
+from urllib.parse import quote
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
@@ -43,6 +44,7 @@ MAX_EXTENSION_LENGTH = 16
 more — an "extension" this long is not one, and the object key is not the place to find out."""
 
 DEFAULT_CONTENT_TYPE = "application/octet-stream"
+FILENAME_MAX = 255
 
 
 def _extension(filename: str | None) -> str:
@@ -60,6 +62,16 @@ def _extension(filename: str | None) -> str:
     cleaned = "".join(character for character in suffix if character.isalnum())
     cleaned = cleaned[:MAX_EXTENSION_LENGTH].lower()
     return f".{cleaned}" if cleaned else ""
+
+
+def display_name(filename: str | None) -> str | None:
+    """The caller's filename reduced to a safe display name: basename only, control characters
+    gone, capped. ``None`` when nothing is left. Display and download name only, never a path."""
+    if not filename:
+        return None
+    base = filename.replace("\\", "/").rsplit("/", 1)[-1]
+    cleaned = "".join(c for c in base if c.isprintable()).strip()
+    return cleaned[:FILENAME_MAX] or None
 
 
 def object_key(note_id: int, filename: str | None) -> str:
@@ -213,6 +225,7 @@ def create_attachment(
     _check_bytes_match(content_type, file.file.read(SNIFF_BYTES))
     file.file.seek(0)
     key = object_key(note.id, file.filename)
+    name = display_name(file.filename)
 
     try:
         storage.put(key, file.file, content_type=content_type)
@@ -227,13 +240,28 @@ def create_attachment(
         r2_key=key,
         content_type=content_type,
         size_bytes=size,
+        filename=name,
     )
     session.add(attachment)
     session.commit()
     session.refresh(attachment)
 
-    alt = file.filename or "attachment"
+    alt = name or "attachment"
     return AttachmentRead.of(attachment, note_ref=note.ref, alt=alt)
+
+
+@router.get(
+    "/notes/{ref}/attachments",
+    summary="List a note's attachments",
+)
+def list_attachments(note: NoteFromRef, session: DbSession) -> list[AttachmentRead]:
+    """Every attachment on the note, oldest first. Scoped by `note_id`, like the fetch below."""
+    rows = session.execute(
+        select(Attachment).where(Attachment.note_id == note.id).order_by(Attachment.id)
+    ).scalars()
+    return [
+        AttachmentRead.of(row, note_ref=note.ref, alt=row.filename or "attachment") for row in rows
+    ]
 
 
 def attachment_not_found() -> HTTPException:
@@ -286,6 +314,8 @@ def get_attachment(
     # Whatever the type, the browser must not sniff it into something executable; only raster
     # images render inline, every other type downloads, and the sandbox CSP neutralises the rest.
     disposition = "inline" if attachment.content_type in INLINE_TYPES else "attachment"
+    if attachment.filename:
+        disposition += f"; filename*=UTF-8''{quote(attachment.filename, safe='')}"
     return Response(
         content=found.body,
         media_type=attachment.content_type,

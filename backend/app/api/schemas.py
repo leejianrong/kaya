@@ -414,6 +414,8 @@ class AttachmentRead(BaseModel):
     content_type: str
     size_bytes: int
     created_at: datetime
+    filename: str | None = None
+    """The uploader's display name; `null` for an upload from before names were recorded."""
     markdown: str
     """`![<filename or a generic word>](/api/v1/notes/{ref}/attachments/{id})` — a relative,
     same-origin path, never a direct R2 URL. `PreviewPane.svelte` recognises this exact shape and
@@ -423,12 +425,16 @@ class AttachmentRead(BaseModel):
 
     @classmethod
     def of(cls, attachment: Attachment, *, note_ref: str, alt: str) -> "AttachmentRead":
-        markdown = f"![{alt}](/api/v1/notes/{note_ref}/attachments/{attachment.id})"
+        label = "".join(c for c in alt if c not in "[]|\n\r")
+        target = f"/api/v1/notes/{note_ref}/attachments/{attachment.id}"
+        is_image = attachment.content_type.startswith("image/")
+        markdown = f"![{label}]({target})" if is_image else f"[{label}]({target})"
         return cls(
             id=attachment.id,
             content_type=attachment.content_type,
             size_bytes=attachment.size_bytes,
             created_at=attachment.created_at,
+            filename=attachment.filename,
             markdown=markdown,
         )
 

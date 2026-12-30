@@ -36,6 +36,8 @@ export interface EditorCommands {
   run(action: ToolbarAction): void
   /** Scroll the caret into the visible part of the editor, after the keyboard moved. */
   revealCaret(): void
+  /** Upload these files and insert their references at the caret (the Attach button). */
+  attach(files: readonly File[]): void
 }
 
 /**

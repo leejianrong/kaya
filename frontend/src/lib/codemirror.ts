@@ -129,6 +129,11 @@ export interface EditorSpec {
    */
   onAttachmentError?: (message: string) => void
   /**
+   * The names of the uploads still in flight, every time that set changes (empty when none). Drives
+   * the pane's "Uploading ..." status line; optional like `onAttachmentError`.
+   */
+  onUploadsChange?: (names: readonly string[]) => void
+  /**
    * KAN-1826: the editor gained or lost focus. The mobile toolbar shows only while the editor is
    * focused, which is also when a soft keyboard is up. Optional, like `onAttachmentError`.
    */
@@ -332,10 +337,10 @@ async function completeWikilink(context: CompletionContext): Promise<CompletionR
 
 // --- R14: drop/paste-to-upload (KAN-1067) --------------------------------------------------------
 
-/** The file a `drop` carried, or `null` for a drop that carried none (an internal text drag, a
+/** The files a `drop` carried, empty for a drop that carried none (an internal text drag, a
  *  link dropped from another tab). */
-function fileFromDrop(event: DragEvent): File | null {
-  return event.dataTransfer?.files.item(0) ?? null
+function filesFromDrop(event: DragEvent): File[] {
+  return Array.from(event.dataTransfer?.files ?? [])
 }
 
 /** The file a `paste` carried, or `null` for an ordinary text paste. A paste's `DataTransferItem`
@@ -370,9 +375,9 @@ function placeholderToken(): string {
  * image reference rather than plain text, so it renders as *something* in the preview pane rather
  * than as literal asterisks or brackets while the network round trip is outstanding.
  */
-function placeholderText(filename: string, token: string): string {
+function placeholderText(filename: string, token: string, isImage: boolean): string {
   const label = filename === '' ? 'file' : filename
-  return `![Uploading ${label}… #${token}]()`
+  return `${isImage ? '!' : ''}[Uploading ${label}… #${token}]()`
 }
 
 /**
@@ -405,28 +410,51 @@ function resolvePlaceholder(view: EditorView, placeholder: string, replacement: 
  * its later resolution exactly as it would for anything the person typed, which is what keeps
  * `dirty`/`ondocument` correct without this function knowing either rune exists.
  */
-function uploadDroppedFile(
-  view: EditorView,
-  noteRef: string,
-  file: File,
-  at: number,
-  onError: ((message: string) => void) | undefined,
-): void {
+function uploadDroppedFile(view: EditorView, noteRef: string, file: File, at: number): void {
+  const spec = specs.get(view)
   const token = placeholderToken()
-  const placeholder = placeholderText(file.name, token)
+  const placeholder = placeholderText(file.name, token, file.type.startsWith('image/'))
   view.dispatch({ changes: { from: at, to: at, insert: placeholder } })
+  const inFlight = uploading.get(view) ?? new Map<string, string>()
+  uploading.set(view, inFlight)
+  inFlight.set(token, file.name || 'file')
+  spec?.onUploadsChange?.([...inFlight.values()])
 
   uploadAttachment(noteRef, file).then(
     (attachment) => {
+      inFlight.delete(token)
+      spec?.onUploadsChange?.([...inFlight.values()])
       resolvePlaceholder(view, placeholder, attachment.markdown)
     },
     (failure: unknown) => {
+      inFlight.delete(token)
+      spec?.onUploadsChange?.([...inFlight.values()])
       resolvePlaceholder(view, placeholder, '')
       const message = failure instanceof Error ? failure.message : 'Could not upload the attachment.'
-      onError?.(message)
+      spec?.onAttachmentError?.(`${file.name || 'The file'}: ${message}`)
     },
   )
 }
+
+/** One upload per file, each on its own line when there are several. */
+function uploadFiles(view: EditorView, noteRef: string, files: readonly File[], at: number): void {
+  let position = at
+  for (const [index, file] of files.entries()) {
+    if (index > 0) {
+      view.dispatch({ changes: { from: position, to: position, insert: '\n' } })
+      position += 1
+    }
+    const before = view.state.doc.length
+    uploadDroppedFile(view, noteRef, file, position)
+    position += view.state.doc.length - before
+  }
+}
+
+/** Live view -> its spec, so `commandsFor(view)` and the upload callbacks reach the same callbacks
+ *  `createView` was given without threading the spec through every signature. */
+const specs = new WeakMap<EditorView, EditorSpec>()
+/** Per view: upload token -> file name, for uploads not yet settled. */
+const uploading = new WeakMap<EditorView, Map<string, string>>()
 
 /**
  * `EditorView.domEventHandlers` for drop-to-upload and paste-to-upload (R14, KAN-1067).
@@ -440,13 +468,13 @@ function attachmentDropPaste(spec: EditorSpec) {
   return EditorView.domEventHandlers({
     drop(event, view) {
       const noteRef = spec.noteRef
-      const file = fileFromDrop(event)
-      if (noteRef === null || file === null) {
+      const files = filesFromDrop(event)
+      if (noteRef === null || files.length === 0) {
         return false
       }
       event.preventDefault()
       const at = view.posAtCoords({ x: event.clientX, y: event.clientY }) ?? view.state.doc.length
-      uploadDroppedFile(view, noteRef, file, at, spec.onAttachmentError)
+      uploadFiles(view, noteRef, files, at)
       return true
     },
     paste(event, view) {
@@ -456,7 +484,7 @@ function attachmentDropPaste(spec: EditorSpec) {
         return false
       }
       event.preventDefault()
-      uploadDroppedFile(view, noteRef, file, view.state.selection.main.head, spec.onAttachmentError)
+      uploadFiles(view, noteRef, [file], view.state.selection.main.head)
       return true
     },
   })
@@ -464,7 +492,7 @@ function attachmentDropPaste(spec: EditorSpec) {
 
 /** The extension set, and the one place a new CodeMirror package would have to earn its bytes. */
 export function createView(spec: EditorSpec): EditorView {
-  return new EditorView({
+  const view = new EditorView({
     parent: spec.parent,
     state: EditorState.create({
       doc: spec.doc,
@@ -524,6 +552,8 @@ export function createView(spec: EditorSpec): EditorView {
       ],
     }),
   })
+  specs.set(view, spec)
+  return view
 }
 
 // --- KAN-1826: the mobile formatting toolbar's commands -----------------------------------------
@@ -578,5 +608,14 @@ export function commandsFor(view: EditorView): EditorCommands {
     })
   }
 
-  return { run, revealCaret }
+  function attach(files: readonly File[]): void {
+    const spec = specs.get(view)
+    if (spec === undefined || spec.noteRef === null || !spec.editable || files.length === 0) {
+      return
+    }
+    view.focus()
+    uploadFiles(view, spec.noteRef, files, view.state.selection.main.head)
+  }
+
+  return { run, revealCaret, attach }
 }
