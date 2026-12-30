@@ -72,7 +72,7 @@ function render(): Handles {
   mounted.push(
     mount(GraphView, {
       target: host,
-      props: { onexpired: (reason: string) => expired.push(reason) },
+      props: { container: null, onexpired: (reason: string) => expired.push(reason) },
     }),
   )
   flushSync()

@@ -88,6 +88,8 @@ export interface GraphNode {
   ref: string
   title: string
   path: string
+  /** The container it lives in; `null` is personal. */
+  workspace_id?: number | null
 }
 
 /**
@@ -129,6 +131,9 @@ export interface NoteUpdate {
   title?: string
   body?: string
   path?: string
+  /** Move the note to this container (ADR 0017 amendment): a workspace id, or an explicit `null`
+   *  for personal. Omitted leaves it where it is, which is why `null` here is not the 422 case. */
+  workspace_id?: number | null
   /** The `updated_at` you read, echoed back verbatim. Omitting it is a plain overwrite. */
   if_updated_at?: string
   /**

@@ -5,6 +5,7 @@
   import { interceptClick, routeHref } from '../lib/router'
   import GraphCanvas from './GraphCanvas.svelte'
   import type { GraphEdge, GraphNode } from '../lib/types'
+  import type { Container } from '../lib/workspaces'
 
   /**
    * KAN-1050's `/graph`: the caller's whole `note_link` graph, read-only, as an SVG diagram.
@@ -28,8 +29,11 @@
    * `tests/no-html-injection.test.ts` asserts the absence structurally, over `src/`.
    */
   const {
+    container,
     onexpired,
   }: {
+    /** The container the switcher has chosen (KAY-175): the server returns only its graph. */
+    container: Container
     /** The API refused the credential. Handed to `App.svelte`, which owns the credential
      *  lifecycle — see `BacklinksPanel.svelte`'s identical prop for the full argument. */
     onexpired: (reason: string) => void
@@ -60,15 +64,14 @@
   }
 
   /**
-   * The component's one once-per-lifetime job: fetch the graph.
-   *
-   * Reads nothing, so it runs exactly once per mount — the same shape `PreviewPane.svelte`'s
-   * chunk-loader effect uses for the identical reason. `live` stops a component unmounted
-   * mid-flight from assigning a rune afterwards.
+   * The component's one job: fetch the graph, once per mount and again when the container changes
+   * (it reads `container` and nothing else). `live` stops a stale or unmounted request from
+   * assigning a rune afterwards.
    */
   $effect(() => {
     let live = true
-    fetchGraph().then(
+    loading = true
+    fetchGraph({ workspace: container }).then(
       (graph) => {
         if (!live) {
           return

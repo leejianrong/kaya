@@ -12,11 +12,16 @@
 
 import { apiRequest, type RequestOptions } from './api'
 import type { GraphRead } from './types'
+import { containerParam, type Container } from './workspaces'
 
 type Options = Pick<RequestOptions, 'signal' | 'fetchImpl'>
 
-/** The caller's whole note graph: every note they own, and every resolved link between two of
- *  them. An owner with no notes gets `{nodes: [], edges: []}` — not an error. */
-export function fetchGraph(options: Options = {}): Promise<GraphRead> {
-  return apiRequest<GraphRead>('graph', options)
+/** The caller's whole note graph: every note they can read (one container, when `workspace` is
+ *  given), and every resolved link between two of them. An owner with no notes gets `{nodes: [], edges: []}` — not an error. */
+export function fetchGraph(options: Options & { workspace?: Container } = {}): Promise<GraphRead> {
+  const { workspace, ...rest } = options
+  return apiRequest<GraphRead>(
+    workspace === undefined ? 'graph' : `graph?workspace_id=${containerParam(workspace)}`,
+    rest,
+  )
 }

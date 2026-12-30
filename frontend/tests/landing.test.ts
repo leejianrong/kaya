@@ -70,7 +70,7 @@ beforeEach(() => {
     if (url === '/api/v1/meta') {
       return jsonResponse(200, { pandan_url: null })
     }
-    if (url === '/api/v1/notes') {
+    if (url === '/api/v1/notes?workspace_id=personal') {
       return notesAnswer()
     }
     if (url === '/users/me') {

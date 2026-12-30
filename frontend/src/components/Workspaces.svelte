@@ -7,8 +7,10 @@
   through `onchange` so the switcher and the note list follow. Members belong to this screen alone and
   are fetched when a workspace is opened. A `401` is `App.svelte`'s to handle (`onexpired`).
 
-  Leaving a workspace and moving a note between containers need `GET /me` and a `PATCH` field that
-  are not in the API yet; both are a follow-up.
+  `GET /me` says which row is yours: it gets a "you" marker. Your own row has no Remove; a separate
+  "Leave workspace" does that, and is absent (not disabled) for the last owner. An owner may change
+  their own role while another owner remains; the workspace list is then re-read so every control
+  follows the new role.
 
   Delete is two clicks (the first arms it), like the editor's. A workspace that still holds notes
   answers `409`, and the API's own message is shown. Text interpolation only, never `{@html}`.
@@ -21,10 +23,12 @@
     type Role,
     type Workspace,
     addMember,
+    canLeave,
     canManage,
     changeMemberRole,
     createWorkspace,
     deleteWorkspace,
+    fetchMe,
     listMembers,
     memberAddBody,
     memberControls,
@@ -55,6 +59,21 @@
   let members: Member[] = $state([])
   let loadingMembers = $state(false)
   let memberFailure: string | null = $state(null)
+
+  /** The caller's account id (`GET /me`); `null` until it answers, or if it cannot be read, in which
+   *  case no row is marked and Leave is simply absent. */
+  let meId: string | null = $state(null)
+
+  $effect(() => {
+    let live = true
+    fetchMe().then(
+      (me) => live && (meId = me.user_id),
+      () => {},
+    )
+    return () => {
+      live = false
+    }
+  })
 
   let renameDraft = $state('')
   let addInput = $state('')
@@ -171,10 +190,22 @@
     }
   }
 
-  function changeRole(member: Member, event: Event): void {
+  async function changeRole(member: Member, event: Event): Promise<void> {
     const role = (event.currentTarget as HTMLSelectElement).value as Role
-    if (open !== null) {
-      void write(() => changeMemberRole(open.id, member.user_id, role))
+    if (open !== null && (await write(() => changeMemberRole(open.id, member.user_id, role))) && member.user_id === meId) {
+      // Your own role moved, so what you may do here (and in the switcher) did too.
+      void onchange()
+    }
+  }
+
+  async function leave(): Promise<void> {
+    if (open === null) {
+      return
+    }
+    const id = open.id
+    if (await write(() => removeMember(id, meId ?? ''), false)) {
+      openId = null
+      onchange(id)
     }
   }
 
@@ -254,9 +285,9 @@
               {:else}
                 <ul class="members" aria-label="Members of {workspace.name}">
                   {#each members as member (member.user_id)}
-                    {@const controls = memberControls(workspace.role, member, members)}
+                    {@const controls = memberControls(workspace.role, member, members, meId)}
                     <li class="member" data-testid="member-row">
-                      <span class="who">{member.email}</span>
+                      <span class="who">{member.email}{#if member.user_id === meId}<span class="you" data-testid="member-you">(you)</span>{/if}</span>
                       {#if controls.canChangeRole}
                         <select
                           aria-label="Role of {member.email}"
@@ -269,22 +300,32 @@
                             <option value={role}>{roleLabel(role)}</option>
                           {/each}
                         </select>
-                        <button
-                          type="button"
-                          class="danger"
-                          disabled={busy}
-                          onclick={() => remove(member)}
-                          aria-label="Remove {member.email}"
-                          data-testid="member-remove"
-                        >
-                          Remove
-                        </button>
+                        {#if controls.canRemove}
+                          <button
+                            type="button"
+                            class="danger"
+                            disabled={busy}
+                            onclick={() => remove(member)}
+                            aria-label="Remove {member.email}"
+                            data-testid="member-remove"
+                          >
+                            Remove
+                          </button>
+                        {/if}
                       {:else}
                         <span class="role" title={controls.reason ?? undefined} data-testid="member-role">{roleLabel(member.role)}</span>
                       {/if}
                     </li>
                   {/each}
                 </ul>
+              {/if}
+
+              {#if !loadingMembers && canLeave(members, meId)}
+                <div class="leave">
+                  <button type="button" class="danger" disabled={busy} onclick={() => void leave()} data-testid="workspace-leave">
+                    Leave workspace
+                  </button>
+                </div>
               {/if}
 
               {#if manage}
@@ -328,6 +369,14 @@
 </section>
 
 <style>
+  .you {
+    margin-inline-start: var(--space-1);
+    color: var(--on-surface-variant);
+    font-size: 0.85em;
+  }
+  .leave {
+    margin-block: var(--space-2);
+  }
   .workspaces {
     max-width: 38rem;
     padding: 3rem 1.5rem;

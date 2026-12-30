@@ -360,7 +360,7 @@ describe('the pandan nav link (KAN-1157)', () => {
       if (url === '/api/v1/meta') {
         return meta()
       }
-      if (url === '/api/v1/notes') {
+      if (url === '/api/v1/notes?workspace_id=personal') {
         return jsonResponse(200, { notes: [] })
       }
       return jsonResponse(404, { error: { code: 'not_found', message: `nothing fake at ${url}` } })
@@ -516,7 +516,7 @@ describe('the nav column', () => {
   beforeEach(() => {
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
-      if (url === '/api/v1/notes') {
+      if (url === '/api/v1/notes?workspace_id=personal') {
         return jsonResponse(200, { notes: [] })
       }
       if (url === '/api/v1/meta') {
@@ -648,7 +648,7 @@ describe('the mount-time session check (KAN-1791)', () => {
       if (url === '/users/me' && method === 'GET') {
         return jsonResponse(200, { id: 'u1', email: 'jian@example.test' })
       }
-      if (url === '/api/v1/notes') {
+      if (url === '/api/v1/notes?workspace_id=personal') {
         return jsonResponse(200, { notes: [note()] })
       }
       if (url === '/api/v1/meta') {
@@ -678,7 +678,7 @@ describe('the mount-time session check (KAN-1791)', () => {
         usersMeCalls += 1
         return jsonResponse(200, { id: 'u1', email: 'jian@example.test' })
       }
-      if (url === '/api/v1/notes') {
+      if (url === '/api/v1/notes?workspace_id=personal') {
         return jsonResponse(200, { notes: [note()] })
       }
       if (url === '/api/v1/meta') {
@@ -725,7 +725,7 @@ describe('the mount-time session check (KAN-1791)', () => {
         usersMeCalls += 1
         return jsonResponse(200, { id: 'u1', email: 'jian@example.test' })
       }
-      if (url === '/api/v1/notes') {
+      if (url === '/api/v1/notes?workspace_id=personal') {
         return jsonResponse(401, { error: { code: 'invalid_token', message: 'no longer valid' } })
       }
       if (url === '/api/v1/meta') {

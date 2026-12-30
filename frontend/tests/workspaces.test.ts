@@ -2,20 +2,22 @@
  *  member screen. No DOM, no network. */
 import { describe, expect, it } from 'vitest'
 
-import type { Note } from '../src/lib/types'
 import {
   CONTAINER_KEY,
   type Member,
   type Workspace,
   canManage,
   canWrite,
+  canLeave,
   containerName,
+  containerParam,
+  moveFailure,
+  moveTargets,
   memberAddBody,
   memberControls,
   readStoredContainer,
   resolveContainer,
   roleIn,
-  scopeNotes,
   workspaceNameProblem,
   writeStoredContainer,
 } from '../src/lib/workspaces'
@@ -26,17 +28,6 @@ const ws = (id: number, role: Workspace['role']): Workspace => ({
   role,
   created_at: '2026-10-01T00:00:00+00:00',
   updated_at: '2026-10-01T00:00:00+00:00',
-})
-
-const note = (ref: string, workspace_id: number | null): Note => ({
-  ref,
-  id: Number(ref.slice(5)),
-  title: ref,
-  body: '',
-  path: '',
-  created_at: '',
-  updated_at: '',
-  workspace_id,
 })
 
 const member = (email: string, role: Member['role']): Member => ({
@@ -80,12 +71,10 @@ describe('access', () => {
 })
 
 describe('the container in force', () => {
-  const notes = [note('NOTE-1', null), note('NOTE-2', 1), note('NOTE-3', null), note('NOTE-4', 2)]
 
-  it('keeps one container of a mixed list, in order', () => {
-    expect(scopeNotes(notes, null).map((n) => n.ref)).toEqual(['NOTE-1', 'NOTE-3'])
-    expect(scopeNotes(notes, 1).map((n) => n.ref)).toEqual(['NOTE-2'])
-    expect(scopeNotes(notes, 9)).toEqual([])
+  it('spells a container as the API does', () => {
+    expect(containerParam(null)).toBe('personal')
+    expect(containerParam(12)).toBe('12')
   })
 
   it('falls back to personal when the remembered workspace is gone', () => {
@@ -146,5 +135,54 @@ describe('members', () => {
     expect(last.reason).toMatch(/at least one owner/)
     const two = [...members, member('o2@x.io', 'owner')]
     expect(memberControls('owner', two[0]!, two).canRemove).toBe(true)
+  })
+})
+
+describe('moving a note between containers', () => {
+  it('offers nothing without MANAGE on the source', () => {
+    expect(moveTargets([ws(1, 'editor'), ws(2, 'owner')], 1)).toEqual([])
+    expect(moveTargets([ws(1, 'viewer')], 1)).toEqual([])
+    expect(moveTargets([ws(1, 'owner')], 9)).toEqual([])
+  })
+
+  it('lists only destinations with WRITE, never the source', () => {
+    const list = [ws(1, 'owner'), ws(2, 'editor'), ws(3, 'viewer')]
+    expect(moveTargets(list, null).map((t) => t.container)).toEqual([1, 2])
+    expect(moveTargets(list, 1).map((t) => t.container)).toEqual([null, 2])
+    expect(moveTargets(list, 1)[0]!.name).toBe('Personal')
+  })
+
+  it('says the refusal in words, per code', () => {
+    const err = (status: number, code: string) => Object.assign(new Error('raw'), { status, code })
+    expect(moveFailure(err(403, 'note_forbidden'), 'Team', 'Docs')).toMatch(/owner of Team/)
+    expect(moveFailure(err(403, 'workspace_forbidden'), 'Team', 'Docs')).toMatch(/add notes to Docs/)
+    expect(moveFailure(err(404, 'workspace_not_found'), 'Team', 'Docs')).toMatch(/add notes to Docs/)
+    expect(moveFailure(err(404, 'note_not_found'), 'Team', 'Docs')).toMatch(/gone/)
+    expect(moveFailure(new Error('boom'), 'Team', 'Docs')).toBe('boom')
+  })
+})
+
+describe('leaving a workspace', () => {
+  const me = '00000000-0000-4000-8000-000000000001'
+  const row = (id: string, role: Member['role']): Member => ({ user_id: id, email: `${id}@x.io`, role, created_at: '' })
+
+  it('is offered to a non-owner member', () => {
+    expect(canLeave([row(me, 'viewer'), row('b', 'owner')], me)).toBe(true)
+  })
+
+  it('is absent for the last owner, and present once there are two', () => {
+    expect(canLeave([row(me, 'owner'), row('b', 'editor')], me)).toBe(false)
+    expect(canLeave([row(me, 'owner'), row('b', 'owner')], me)).toBe(true)
+  })
+
+  it('is absent when the account is unknown or not listed', () => {
+    expect(canLeave([row('b', 'owner')], me)).toBe(false)
+    expect(canLeave([row(me, 'viewer')], null)).toBe(false)
+  })
+
+  it('takes Remove off the caller own row but keeps their role select', () => {
+    const members = [row(me, 'owner'), row('b', 'owner')]
+    expect(memberControls('owner', members[0]!, members, me)).toMatchObject({ canChangeRole: true, canRemove: false })
+    expect(memberControls('owner', members[1]!, members, me)).toMatchObject({ canChangeRole: true, canRemove: true })
   })
 })
