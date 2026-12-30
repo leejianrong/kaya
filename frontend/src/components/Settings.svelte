@@ -153,6 +153,10 @@
       <span class="name">Access tokens</span>
       <span class="hint">Mint and revoke tokens for the CLI and agents</span>
     </a>
+    <a href="/workspaces" onclick={(event) => interceptClick(event, '/workspaces')} data-testid="settings-workspaces">
+      <span class="name">Workspaces</span>
+      <span class="hint">Share notes with others and manage who can edit</span>
+    </a>
     <a href="/trash" onclick={(event) => interceptClick(event, '/trash')} data-testid="settings-trash">
       <span class="name">Trash</span>
       <span class="hint">Restore deleted notes, or delete them for good</span>

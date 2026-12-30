@@ -18,6 +18,8 @@
   import Settings from './components/Settings.svelte'
   import TrashView from './components/TrashView.svelte'
   import Tokens from './components/Tokens.svelte'
+  import WorkspaceSwitcher from './components/WorkspaceSwitcher.svelte'
+  import Workspaces from './components/Workspaces.svelte'
   import { ApiError } from './lib/api'
   import { clearToken, credentialState } from './lib/auth'
   import { fetchCurrentUser } from './lib/identity'
@@ -64,6 +66,18 @@
 import { type EditorCommands, toolbarShown } from './lib/toolbar'
 import { watchViewport } from './lib/viewport'
   import type { Note } from './lib/types'
+  import {
+    type Container,
+    type Workspace,
+    canWrite,
+    containerName,
+    listWorkspaces,
+    readStoredContainer,
+    resolveContainer,
+    roleIn,
+    scopeNotes,
+    writeStoredContainer,
+  } from './lib/workspaces'
   import { currentWindowClass, watchWindowClass, type WindowClass } from './lib/windowClass'
 
   /**
@@ -120,8 +134,30 @@ import { watchViewport } from './lib/viewport'
    */
 
   let route: Route = $state(currentRoute())
-  let notes: Note[] = $state([])
+  /**
+   * Every note the caller can read, personal and in every workspace: `GET /notes` has no container
+   * filter, so the list is fetched whole and {@link notes} is the one container in force (KAY-175,
+   * ADR 0017). Writes patch this array; everything that draws or reasons about "the tree" reads
+   * `notes`.
+   */
+  let allNotes: Note[] = $state([])
+  /** The caller's workspaces (with their role in each), and the container whose notes are shown:
+   *  `null` is the personal space. Remembered across visits (`lib/workspaces.ts`). */
+  let workspaces: Workspace[] = $state([])
+  /** Whether the first read of `workspaces` has settled (either way). */
+  let workspacesLoaded = $state(false)
+  let container: Container = $state(readStoredContainer())
+  const notes = $derived(scopeNotes(allNotes, container))
+  /** The caller's role in the container, hence whether the list offers create, move and rename. */
+  const containerRole = $derived(roleIn(workspaces, container))
+  const containerWritable = $derived(canWrite(containerRole))
   let note: Note | null = $state(null)
+  const workspaceOf = (found: Note | null): Container => found?.workspace_id ?? null
+  /** READ on the open note: it is in a workspace where the caller is a viewer. */
+  const noteReadonly = $derived(!canWrite(roleIn(workspaces, workspaceOf(note))))
+  const noteWorkspaceName = $derived(
+    workspaceOf(note) === null ? null : containerName(workspaces, workspaceOf(note)),
+  )
   let listing = $state(true)
   let failure: string | null = $state(null)
 
@@ -198,9 +234,9 @@ import { watchViewport } from './lib/viewport'
     }
     try {
       const stored = await updateNote(target.ref, { path })
-      const index = notes.findIndex((found) => found.ref === stored.ref)
+      const index = allNotes.findIndex((found) => found.ref === stored.ref)
       if (index !== -1) {
-        notes[index] = stored
+        allNotes[index] = stored
       }
       syncOpenNote(stored)
       return {
@@ -216,9 +252,9 @@ import { watchViewport } from './lib/viewport'
   async function renameNoteTitle(target: Note, title: string): Promise<Outcome> {
     try {
       const stored = await updateNote(target.ref, { title })
-      const index = notes.findIndex((found) => found.ref === stored.ref)
+      const index = allNotes.findIndex((found) => found.ref === stored.ref)
       if (index !== -1) {
-        notes[index] = stored
+        allNotes[index] = stored
       }
       syncOpenNote(stored)
       return { ok: true, message: `Renamed to "${stored.title}".` }
@@ -238,8 +274,8 @@ import { watchViewport } from './lib/viewport'
       const hasNotes = notes.some((found) => renameFolderPrefix(found.path, from, to) !== null)
       let moved = 0
       if (hasNotes) {
-        moved = (await moveFolder(from, to)).moved
-        notes = await listNotes({})
+        moved = (await moveFolder(from, to, {}, container)).moved
+        allNotes = await listNotes({})
         if (note !== null) {
           const fresh = notes.find((found) => found.ref === note?.ref)
           if (fresh !== undefined) {
@@ -295,17 +331,17 @@ import { watchViewport } from './lib/viewport'
       const draft = newNoteDraft(notes, folder ?? contextFolder)
       let created: Note
       try {
-        created = await createNote(draft)
+        created = await createNote(container === null ? draft : { ...draft, workspace_id: container })
       } catch (error) {
         editorDirty = wasDirty // nothing was created; the unsaved edits are still here to protect
         throw error
       }
       justCreatedRef = created.ref
       focusTitleRef = created.ref
-      notes = [created, ...notes.filter((found) => found.ref !== created.ref)]
+      allNotes = [created, ...allNotes.filter((found) => found.ref !== created.ref)]
       query = ''
       navigate(routeHref({ name: 'note', ref: created.ref }))
-      notes = await listNotes({})
+      allNotes = await listNotes({})
     } catch (error) {
       absorb(error)
     } finally {
@@ -329,14 +365,14 @@ import { watchViewport } from './lib/viewport'
   async function trashRestored(ref: string): Promise<void> {
     navigate(routeHref({ name: 'note', ref }))
     try {
-      notes = await listNotes({})
+      allNotes = await listNotes({})
     } catch (error) {
       absorb(error)
     }
   }
 
   function noteDeleted(ref: string): void {
-    notes = notes.filter((found) => found.ref !== ref)
+    allNotes = allNotes.filter((found) => found.ref !== ref)
     editorDirty = false
     navigate('/')
   }
@@ -352,9 +388,9 @@ import { watchViewport } from './lib/viewport'
    * with no new wiring there.
    */
   function noteUpdated(stored: Note): void {
-    const index = notes.findIndex((found) => found.ref === stored.ref)
+    const index = allNotes.findIndex((found) => found.ref === stored.ref)
     if (index !== -1) {
-      notes[index] = stored
+      allNotes[index] = stored
     }
   }
 
@@ -810,11 +846,90 @@ import { watchViewport } from './lib/viewport'
     // the wire from a `note list` that never searched.
     const term = query.trim()
     listNotes({ q: term === '' ? undefined : term, signal: abort.signal })
-      .then((found) => (notes = found))
+      .then((found) => (allNotes = found))
       .catch(absorb)
       .finally(() => (listing = false))
     return () => abort.abort()
   })
+
+  /**
+   * KAY-175: the workspaces the caller belongs to. Re-read when this shell becomes authed and
+   * whenever the member screen changes one. A remembered container the caller no longer belongs to
+   * (left, deleted, or another account's) falls back to personal rather than showing an empty list.
+   */
+  async function loadWorkspaces(): Promise<void> {
+    try {
+      workspaces = await listWorkspaces()
+      const resolved = resolveContainer(untrack(() => container), workspaces)
+      if (resolved !== untrack(() => container)) {
+        setContainer(resolved)
+      }
+    } catch (error) {
+      // Only a `401` matters. Anything else leaves the personal space working on its own, which is
+      // better than a failed side lookup becoming the open note's error line.
+      if (error instanceof ApiError && error.isUnauthenticated) {
+        discard(error.message)
+      }
+    } finally {
+      workspacesLoaded = true
+    }
+  }
+
+  $effect(() => {
+    if (authed) {
+      void loadWorkspaces()
+    }
+  })
+
+  /** Make `next` the container in force: remembered, and what was typed or placed for the old one
+   *  (a search, the current folder, empty-folder placeholders) is dropped. */
+  function setContainer(next: Container): void {
+    container = next
+    writeStoredContainer(next)
+    query = ''
+    contextFolder = ''
+    placeholders = []
+  }
+
+  /** `WorkspaceSwitcher`'s choice. `false` when the unsaved-changes question was answered "stay". */
+  function switchContainer(next: Container): boolean {
+    if (next === container) {
+      return true
+    }
+    if (!confirmNavigation()) {
+      return false
+    }
+    editorDirty = false
+    setContainer(next)
+    if (route.name === 'note') {
+      navigate('/')
+    }
+    return true
+  }
+
+  /** A note opened by a link or a reload may live in the other container: show that one. */
+  $effect(() => {
+    const opened = note
+    const known = workspaces
+    if (opened === null) {
+      return
+    }
+    const target = opened.workspace_id
+    if (
+      target !== untrack(() => container) &&
+      (target === null || known.some((workspace) => workspace.id === target))
+    ) {
+      setContainer(target)
+    }
+  })
+
+  /** `Workspaces`' report that a workspace was created, renamed or deleted. */
+  async function workspacesChanged(deleted?: number): Promise<void> {
+    if (deleted !== undefined && deleted === container) {
+      setContainer(null)
+    }
+    await loadWorkspaces()
+  }
 
   $effect(() => {
     // Reads `route` so it re-runs on navigation, and nothing else — the list above must not refetch
@@ -882,7 +997,9 @@ import { watchViewport } from './lib/viewport'
    */
   function discard(reason: string | null): void {
     clearToken()
-    notes = []
+    allNotes = []
+    workspaces = []
+    workspacesLoaded = false
     note = null
     failure = null
     query = ''
@@ -996,6 +1113,7 @@ import { watchViewport } from './lib/viewport'
       <!-- KAY-165: the wrapper is what collapses (and goes `inert`, so a zero-width list is not
            tabbable); the sidebar inside keeps its own layout. -->
       <div class="list-panel" id="list-panel" inert={!leftOpen}>
+        <WorkspaceSwitcher {workspaces} {container} onswitch={switchContainer} />
         <Sidebar
           {notes}
           {route}
@@ -1003,6 +1121,7 @@ import { watchViewport } from './lib/viewport'
           {query}
           {placeholders}
           {contextFolder}
+          canWrite={containerWritable}
           onsearch={search}
           oncreate={(folder) => createAndOpen(folder)}
           onfolder={folderClicked}
@@ -1039,6 +1158,9 @@ import { watchViewport } from './lib/viewport'
         {:else if route.name === 'trash'}
           <!-- KAY-139: reads and writes the trash only; a restore is reported through `onrestored`. -->
           <TrashView onrestored={trashRestored} onexpired={discard} />
+        {:else if route.name === 'workspaces'}
+          <!-- KAY-175: members and roles. Reports changes so the switcher and list follow. -->
+          <Workspaces {workspaces} onchange={workspacesChanged} onexpired={discard} />
         {:else if route.name === 'settings'}
           <!-- KAN-1815: reads and writes one resource (`/api/v1/preferences`), no note-lifecycle
                callbacks, for the same reason `PandanConnect` below has none. -->
@@ -1072,8 +1194,11 @@ import { watchViewport } from './lib/viewport'
               data-mode={shownMode}
               style:--reading-measure={readingMeasure(fullWidthReading)}
             >
+              <!-- A workspace note waits for the role lookup: the editor decides once, at mount, whether
+                   it is editable, so mounting it before the role is known could freeze an editor
+                   read-only. -->
               <EditorPane
-                {note}
+                note={workspaceOf(note) !== null && !workspacesLoaded ? null : note}
                 mode={shownMode}
                 error={failure === '' ? null : failure}
                 ondocument={publishDocument}
@@ -1082,6 +1207,8 @@ import { watchViewport } from './lib/viewport'
                 onupdated={noteUpdated}
                 oncommands={(next) => (editorCommands = next)}
                 onfocuschange={(focused) => (editorFocused = focused)}
+                readonly={noteReadonly}
+                workspaceName={noteWorkspaceName}
                 focusTitle={note !== null && note.ref === focusTitleRef}
                 ontitlefocused={() => (focusTitleRef = null)}
               />

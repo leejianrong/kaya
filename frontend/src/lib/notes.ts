@@ -122,11 +122,13 @@ export async function moveFolder(
   from: string,
   to: string,
   options: Options = {},
+  workspaceId: number | null = null,
 ): Promise<{ moved: number }> {
   return apiRequest<{ moved: number }>('notes/move-folder', {
     ...options,
     method: 'POST',
-    body: { from, to },
+    // A folder belongs to a container (ADR 0017): omitted is the personal space.
+    body: workspaceId === null ? { from, to } : { from, to, workspace_id: workspaceId },
   })
 }
 

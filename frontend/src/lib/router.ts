@@ -33,6 +33,7 @@ export type Route =
   | { name: 'pandan' }
   | { name: 'settings' }
   | { name: 'trash' }
+  | { name: 'workspaces' }
   | { name: 'device' }
   | { name: 'unknown'; path: string }
 
@@ -81,6 +82,10 @@ export function parseRoute(pathname: string): Route {
     return { name: 'trash' }
   }
 
+  if (path === '/workspaces') {
+    return { name: 'workspaces' }
+  }
+
   if (path === '/device') {
     return { name: 'device' }
   }
@@ -105,6 +110,8 @@ export function routeHref(route: Route): string {
       return '/settings'
     case 'trash':
       return '/trash'
+    case 'workspaces':
+      return '/workspaces'
     case 'device':
       return '/device'
     case 'unknown':

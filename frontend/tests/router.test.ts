@@ -130,6 +130,7 @@ describe('routeHref', () => {
       '/pandan',
       '/settings',
       '/trash',
+      '/workspaces',
       '/device',
     ]) {
       expect(routeHref(parseRoute(path))).toBe(path)
