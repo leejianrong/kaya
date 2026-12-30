@@ -75,6 +75,27 @@ class NoteRead(BaseModel):
         return cls.model_validate(note)
 
 
+class MatchLine(BaseModel):
+    """One line of a search hit: ``marks`` are ``[start, end)`` offsets into ``text``."""
+
+    text: str
+    marks: list[list[int]]
+
+
+class SearchHit(NoteRead):
+    """A note found by ``?q=``, plus the lines that matched (KAY-205). A separate type so the pinned
+    ``NoteRead`` key list does not grow a field every non-search read would carry as ``[]``."""
+
+    context: list[MatchLine] = []
+
+
+class SearchList(BaseModel):
+    """``GET /notes?q=``: ``NoteList``'s envelope with hits that carry their ``context``."""
+
+    notes: list[SearchHit]
+    next_cursor: str | None = None
+
+
 class TrashedNoteRead(NoteRead):
     """A note in the trash (KAY-139): a ``NoteRead`` plus when it was trashed. A separate type so
     the pinned ``NoteRead`` key list (every live read) does not grow a field that is ``null``
