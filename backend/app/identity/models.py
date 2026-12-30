@@ -18,7 +18,6 @@ Imported from ``alembic/env.py`` for the same reason ``app/models/__init__.py``'
 gives: metadata that never saw these classes produces an autogenerate run that drops them.
 """
 
-
 from fastapi_users.db import SQLAlchemyBaseOAuthAccountTableUUID, SQLAlchemyBaseUserTableUUID
 from fastapi_users_db_sqlalchemy.access_token import SQLAlchemyBaseAccessTokenTableUUID
 from fastapi_users_db_sqlalchemy.generics import GUID
@@ -55,9 +54,7 @@ class KayaAccount(SQLAlchemyBaseUserTableUUID, Base):
 
     __tablename__ = "kaya_account"
 
-    oauth_accounts: Mapped[list[KayaOAuthAccount]] = relationship(
-        "KayaOAuthAccount", lazy="joined"
-    )
+    oauth_accounts: Mapped[list[KayaOAuthAccount]] = relationship("KayaOAuthAccount", lazy="joined")
 
 
 class KayaSession(SQLAlchemyBaseAccessTokenTableUUID, Base):

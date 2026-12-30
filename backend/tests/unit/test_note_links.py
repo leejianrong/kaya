@@ -124,7 +124,7 @@ def test_case_and_whitespace_variants_of_the_same_reference_are_one_edge() -> No
 
 
 def test_an_unresolvable_link_is_never_named_for_deletion_by_this_function() -> None:
-    """"Unresolved" and "removed" are different facts (the card's own distinction). A link with no
+    """ "Unresolved" and "removed" are different facts (the card's own distinction). A link with no
     ``resolved_id`` that is *still in the body* must not be queued for deletion — the diff decides
     presence in the text alone, never `resolved_id`."""
     still_unresolved = link(id=3, kind="KAN", ref="KAN-999999")
@@ -180,7 +180,7 @@ def test_an_unchanged_note_title_link_is_named_in_neither_list() -> None:
 
 
 def test_a_removed_note_title_link_is_queued_for_deletion_regardless_of_resolved_id() -> None:
-    """"Unresolved"/"removed" is a distinction this card inherits unchanged for NOTE-kind rows too
+    """ "Unresolved"/"removed" is a distinction this card inherits unchanged for NOTE-kind rows too
     — a resolved edge that the body no longer mentions is deleted exactly like an unresolved one."""
     resolved = link(id=9, kind="NOTE", ref="Reading List")
     resolved.resolved_id = 42

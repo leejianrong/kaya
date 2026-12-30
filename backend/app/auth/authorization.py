@@ -261,9 +261,7 @@ def notes_with_paths(principal: Principal, workspace_id: int | None) -> Select[t
             Note.workspace_id.in_(writable_workspace_ids(principal)),
         )
     return (
-        select(Note)
-        .where(scope, Note.deleted_at.is_(None))
-        .options(load_only(Note.id, Note.path))
+        select(Note).where(scope, Note.deleted_at.is_(None)).options(load_only(Note.id, Note.path))
     )
 
 

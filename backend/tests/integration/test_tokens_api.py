@@ -51,9 +51,7 @@ def client(database_url: str) -> Iterator[Any]:
 
     def empty() -> None:
         with get_sessionmaker()() as session:
-            session.execute(
-                text("TRUNCATE TABLE personal_access_token, kaya_account CASCADE")
-            )
+            session.execute(text("TRUNCATE TABLE personal_access_token, kaya_account CASCADE"))
             session.commit()
 
     empty()

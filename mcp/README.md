@@ -76,6 +76,7 @@ marked ¹ for why that is not a shortcut:
 | `edit_note` | `update_note(...)` | `kaya note edit <ref>`² |
 | `search_notes` | `list_notes(q)` | `kaya note list --q <term>`¹ |
 | `get_backlinks` | `backlinks(ref)` | `kaya backlinks <ref>` |
+| `list_workspaces` | `list_workspaces()` | `kaya workspaces` (ADR 0019; membership changes are never MCP) |
 
 ² `edit_note(format=True)` is `kaya note format <ref>` (KAN-1816): the same `PATCH` with the server's
 formatter on, never implicit. `tests/test_cli_parity.py` pins that the argument exists and the verb
@@ -103,11 +104,12 @@ What is still *not* automated is the truth of this file's prose, only its unique
 that (names to verbs) and no more, which is why ADR 0006 §4's first rule — state it here and link,
 never restate — is doing as much work as the tests are.
 
-## The six tools, honestly
+## The tools, honestly
 
 ADR 0006 froze `list_notes`, `get_note`, `create_note`, `edit_note`, `search_notes`, `get_backlinks`
 before any of them existed, so they'd be written against a list rather than the list being
-reverse-engineered from whatever got built. All six are real today:
+reverse-engineered from whatever got built. All six are real today, and `list_workspaces` (ADR 0019,
+KAY-223) is a read-only seventh:
 
 - `list_notes`, `get_note`, `create_note`, `edit_note`, `search_notes` each open a `KayaClient`
   session, make the one call `kaya-cli`'s equivalent verb makes, and return through `render()` — so

@@ -315,9 +315,12 @@ def test_another_users_note_is_a_403_and_is_omitted_from_the_list(client: Any) -
 def test_another_users_note_cannot_be_written_or_deleted_either(client: Any) -> None:
     hers = create(client, ALICE_TOKEN, title="alice's", body="untouched")
 
-    assert client.patch(
-        f"{NOTES}/{hers['ref']}", json={"body": "bob was here"}, headers=auth(BOB_TOKEN)
-    ).status_code == 403
+    assert (
+        client.patch(
+            f"{NOTES}/{hers['ref']}", json={"body": "bob was here"}, headers=auth(BOB_TOKEN)
+        ).status_code
+        == 403
+    )
     assert client.delete(f"{NOTES}/{hers['ref']}", headers=auth(BOB_TOKEN)).status_code == 403
 
     still_hers = client.get(f"{NOTES}/{hers['ref']}", headers=auth(ALICE_TOKEN))
@@ -535,7 +538,7 @@ def test_two_writers_read_one_note_and_the_second_gets_a_409_with_both_bodies(cl
 
 @pytest.mark.usefixtures("alice")
 def test_the_409_carries_enough_to_send_the_write_again(client: Any) -> None:
-    """"Keep mine" in KAN-556's banner is this same `PATCH` again — ``attempted``'s body with
+    """ "Keep mine" in KAN-556's banner is this same `PATCH` again — ``attempted``'s body with
     ``stored``'s token — so the `409` has to carry both. Asserted by *doing* it, because a payload
     that merely looks sufficient is the kind that turns out not to be when the UI is written."""
     note = create(client, ALICE_TOKEN, title="contended", body="original")

@@ -206,9 +206,7 @@ def _exchange_authorization_code(body: dict, request: Request, db: Session) -> J
         return _oauth_error("invalid_request")
 
     row = db.scalars(
-        select(DeviceAuthorization).where(
-            DeviceAuthorization.code_hash == hash_token(code, secret)
-        )
+        select(DeviceAuthorization).where(DeviceAuthorization.code_hash == hash_token(code, secret))
     ).first()
     # Every "not a live, redeemable row" case collapses to `invalid_grant`, uniformly — same
     # "don't turn a lookup into an oracle" convention the device-code branch above follows for

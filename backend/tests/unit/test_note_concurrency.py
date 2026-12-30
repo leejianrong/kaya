@@ -119,7 +119,7 @@ def test_both_versions_are_whole_notes_rather_than_the_changed_fields() -> None:
 
 
 def test_the_two_versions_carry_the_updated_at_that_makes_keep_mine_possible() -> None:
-    """"Keep mine" is this same `PATCH` again, with ``attempted``'s body and ``stored``'s token.
+    """ "Keep mine" is this same `PATCH` again, with ``attempted``'s body and ``stored``'s token.
 
     So ``attempted.updated_at`` is the version the caller was editing from — not a new stamp for a
     write that never happened — and ``stored.updated_at`` is the one to send next.
@@ -229,7 +229,7 @@ def test_an_empty_patch_is_not_a_body_write() -> None:
 
 
 def test_sending_the_body_unchanged_is_still_a_body_write() -> None:
-    """"Guarded" is about what the write claims to touch, not about whether the bytes differ.
+    """ "Guarded" is about what the write claims to touch, not about whether the bytes differ.
     Comparing bodies instead would make the guarantee depend on the caller having read recently
     enough for its copy to still match — which is the thing under dispute."""
     note = stored_note()
@@ -256,9 +256,7 @@ def test_a_stale_precondition_stops_the_write() -> None:
     note = stored_note()
 
     with pytest.raises(HTTPException) as raised:
-        enforce_precondition(
-            FakeSession(), note, update(body="mine", if_updated_at=CREATED_AT)
-        )
+        enforce_precondition(FakeSession(), note, update(body="mine", if_updated_at=CREATED_AT))
 
     assert raised.value.status_code == 409
     assert error(raised.value)["code"] == "note_conflict"

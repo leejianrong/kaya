@@ -160,6 +160,12 @@ class NoteUpdate(BaseModel):
     body: str | None = None
     path: str | None = Field(default=None, max_length=PATH_MAX)
 
+    workspace_id: int | None = None
+    """Move the note to another container: a workspace id, or an explicit ``null`` for personal
+    (ADR 0017's amendment). **Sent or not sent is the signal** (``model_fields_set``), so this is
+    the one field where ``null`` is a value; it is never in ``changes()`` and the route applies it
+    itself, after checking ``MANAGE`` on the source and ``WRITE`` on the destination."""
+
     format: bool = False
     """KAN-1814: run the markdown formatter over the body before saving. ``body`` may be omitted,
     which formats the *stored* body — the agent's "second pass" and the editor's save are the same
@@ -187,7 +193,11 @@ class NoteUpdate(BaseModel):
 
     @model_validator(mode="after")
     def _reject_explicit_nulls(self) -> "NoteUpdate":
-        nulled = sorted(name for name in self.model_fields_set if getattr(self, name) is None)
+        nulled = sorted(
+            name
+            for name in self.model_fields_set
+            if getattr(self, name) is None and name != "workspace_id"
+        )
 
         content_nulls = [name for name in nulled if name in CONTENT_FIELDS]
         if content_nulls:

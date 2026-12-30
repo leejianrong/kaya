@@ -153,9 +153,7 @@ def test_a_connected_link_is_reflected_in_status(client: Any, alice: str) -> Non
     assert response.json() == {"connected": True}
 
 
-def test_the_stored_token_round_trips_through_the_real_encryption(
-    client: Any, alice: str
-) -> None:
+def test_the_stored_token_round_trips_through_the_real_encryption(client: Any, alice: str) -> None:
     """Not just "a row exists" — the exact secret pasted survives encryption at rest, which is the
     property `app/api/embeds.py`'s `linked_pandan_bearer` depends on being true for a real board
     embed render to ever forward the right credential."""
@@ -197,9 +195,7 @@ def test_pandan_being_unreachable_is_a_503_not_a_422(
     assert error(response)["code"] == "pandan_unavailable"
 
 
-def test_reconnecting_replaces_the_stored_token_not_a_second_row(
-    client: Any, alice: str
-) -> None:
+def test_reconnecting_replaces_the_stored_token_not_a_second_row(client: Any, alice: str) -> None:
     from app.db import get_sessionmaker
     from app.identity.pandan_link import PandanLink
 

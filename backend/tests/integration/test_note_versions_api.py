@@ -168,7 +168,7 @@ def test_an_empty_patch_cuts_no_version(client: Any, engine: Any) -> None:
 
 
 def test_writing_the_same_body_again_still_cuts_a_version(client: Any, engine: Any) -> None:
-    """"No debounce, no 'only if changed' heuristic" (BREADBOARD.md's R13): a `PATCH` that sends
+    """ "No debounce, no 'only if changed' heuristic" (BREADBOARD.md's R13): a `PATCH` that sends
     `body` cuts a version whether or not the value it sent differs from what was already stored."""
     created = create(client, title="runbook", body="v1")
 

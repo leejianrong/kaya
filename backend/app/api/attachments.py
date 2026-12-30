@@ -126,9 +126,7 @@ def create_attachment(
     except ObjectStorageUnavailable as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=error_body(
-                "attachment_storage_unavailable", "could not reach object storage"
-            ),
+            detail=error_body("attachment_storage_unavailable", "could not reach object storage"),
         ) from exc
 
     attachment = Attachment(
@@ -180,9 +178,7 @@ def get_attachment(
     its own.
     """
     attachment = session.execute(
-        select(Attachment).where(
-            Attachment.id == attachment_id, Attachment.note_id == note.id
-        )
+        select(Attachment).where(Attachment.id == attachment_id, Attachment.note_id == note.id)
     ).scalar_one_or_none()
     if attachment is None:
         raise attachment_not_found()

@@ -130,3 +130,43 @@ def test_the_apis_409_for_the_last_owner_surfaces_untouched() -> None:
     with pytest.raises(ApiError) as caught:
         client_over(recorder(409, body)).set_member_role(4, USER, "viewer")
     assert caught.value.status == 409
+
+
+def test_whoami_reads_me() -> None:
+    handler = recorder(200, {"user_id": USER, "email": "a@b.co"})
+    payload = client_over(handler).whoami()
+
+    assert (only(handler).method, only(handler).url.path) == ("GET", "/api/v1/me")
+    assert payload.record["user_id"] == USER
+
+
+def test_leave_is_whoami_then_remove_member() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.method == "GET":
+            return httpx.Response(200, json={"user_id": USER, "email": "a@b.co"})
+        return httpx.Response(204)
+
+    seen: list[httpx.Request] = []
+    payload = client_over(handler).leave_workspace(4)
+
+    assert [(r.method, r.url.path) for r in seen] == [
+        ("GET", "/api/v1/me"),
+        ("DELETE", f"/api/v1/workspaces/4/members/{USER}"),
+    ]
+    assert payload.record["removed"] is True
+
+
+def test_move_note_to_a_workspace_and_to_personal_put_the_container_on_the_wire() -> None:
+    into = recorder(200, {"ref": "NOTE-1", "workspace_id": 4})
+    client_over(into).move_note("NOTE-1", workspace_id=4)
+    assert json.loads(only(into).content) == {"workspace_id": 4}
+
+    out = recorder(200, {"ref": "NOTE-1", "workspace_id": None})
+    client_over(out).move_note("NOTE-1", personal=True)
+    assert json.loads(only(out).content) == {"workspace_id": None}
+
+    both = recorder(200, {})
+    with pytest.raises(UsageError):
+        client_over(both).move_note("NOTE-1", workspace_id=4, personal=True)
+    assert both.seen == []

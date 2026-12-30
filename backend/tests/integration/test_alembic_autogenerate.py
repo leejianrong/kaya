@@ -120,8 +120,18 @@ def _ruff_check(path: Path) -> subprocess.CompletedProcess[str]:
     packages do not share a namespace, and copying nine lines is cheaper than making them.
     """
     return subprocess.run(
-        [sys.executable, "-m", "ruff", "check", "--no-cache", "--output-format", "concise",
-         "--config", str(BACKEND_ROOT / "pyproject.toml"), str(path)],
+        [
+            sys.executable,
+            "-m",
+            "ruff",
+            "check",
+            "--no-cache",
+            "--output-format",
+            "concise",
+            "--config",
+            str(BACKEND_ROOT / "pyproject.toml"),
+            str(path),
+        ],
         capture_output=True,
         text=True,
         check=False,

@@ -33,7 +33,7 @@ from app.db import get_session
 from app.main import health
 from app.spa import RESERVED_PREFIXES, is_reserved, mount_spa, spa_asset
 
-INDEX_HTML = "<!doctype html><html><body><div id=\"app\"></div></body></html>"
+INDEX_HTML = '<!doctype html><html><body><div id="app"></div></body></html>'
 BUNDLE_JS = "console.log('kaya')\n"
 
 # Paths the server owns. Each one is answered by the API app today, and each is a way the fallback

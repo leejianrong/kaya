@@ -109,11 +109,7 @@ def _restore(text: str, originals: dict[str, str]) -> str:
 
 def _count_changed_lines(before: str, after: str) -> int:
     diff = difflib.unified_diff(before.splitlines(), after.splitlines(), lineterm="", n=0)
-    return sum(
-        1
-        for line in diff
-        if line[:1] in "+-" and not line.startswith(("+++", "---"))
-    )
+    return sum(1 for line in diff if line[:1] in "+-" and not line.startswith(("+++", "---")))
 
 
 def format_markdown(text: str) -> FormatResult:
