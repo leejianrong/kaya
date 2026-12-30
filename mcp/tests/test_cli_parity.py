@@ -122,6 +122,7 @@ CLI_EQUIVALENT: Mapping[str, tuple[str, ...]] = {
     "edit_note": ("note", "edit"),
     "search_notes": ("note", "list", "--q"),
     "get_backlinks": ("backlinks",),
+    "list_workspaces": ("workspaces",),
 }
 """Each frozen tool, and the argv that reaches the same capability from a shell.
 

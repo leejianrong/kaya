@@ -187,9 +187,26 @@ def test_move_is_the_same_request_as_editing_the_path(answering) -> None:
     assert move_request.content == edit_request.content
 
 
-def test_move_needs_both_a_ref_and_a_path(capsys) -> None:
+def test_move_needs_a_path_or_a_container(capsys, answering) -> None:
+    answering(200, GROCERIES)
     assert main(["note", "move", "NOTE-12"]) == 2
-    assert "path" in capsys.readouterr().err
+    assert "nothing to change" in capsys.readouterr().out
+
+
+def test_move_to_a_workspace_sends_the_id_and_no_prompt(answering) -> None:
+    seen = answering(200, {"ref": "NOTE-12", "workspace_id": 4})
+    assert main(["note", "move", "NOTE-12", "--workspace", "4"]) == 0
+    assert json.loads(seen[0].content) == {"workspace_id": 4}
+
+
+def test_move_to_personal_sends_an_explicit_null(answering) -> None:
+    seen = answering(200, {"ref": "NOTE-12", "workspace_id": None})
+    assert main(["note", "move", "NOTE-12", "--personal"]) == 0
+    assert json.loads(seen[0].content) == {"workspace_id": None}
+
+
+def test_move_refuses_both_containers(capsys) -> None:
+    assert main(["note", "move", "NOTE-12", "--workspace", "4", "--personal"]) == 2
 
 
 def test_move_has_no_precondition_flag() -> None:

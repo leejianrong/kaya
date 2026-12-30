@@ -250,3 +250,17 @@ def get_backlinks(ref: str, fields: list[str] | None = None) -> dict[str, Any]:
         return render(payload, fields=fields, text_limit=_text_limit(), fmt="data")
     except KayaError as failure:
         _fail(failure)
+
+
+@server.tool()
+def list_workspaces(fields: list[str] | None = None) -> dict[str, Any]:
+    """The workspaces you belong to, each with your role (viewer, editor or owner).
+
+    Read-only: workspace membership is never changed through MCP (ADR 0019). `kaya workspaces` is
+    the CLI spelling.
+    """
+    try:
+        payload = tools.list_workspaces()
+        return render(payload, fields=fields, text_limit=_text_limit(), fmt="data")
+    except KayaError as failure:
+        _fail(failure)

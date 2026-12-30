@@ -399,6 +399,16 @@ def test_the_advertised_schema_is_pinned_byte_for_byte(fake_api) -> None:
             "required": ["ref"],
             "type": "object",
         },
+        "list_workspaces": {
+            "properties": {
+                "fields": {
+                    "default": None,
+                    "items": {"type": "string"},
+                    "type": ["array", "null"],
+                },
+            },
+            "type": "object",
+        },
     }
 
 

@@ -136,6 +136,29 @@ the same name.
 - **Notifications, per-workspace limits, billing and a second tenant tier above workspaces** are out of
   scope, as in pandan ADR 0021.
 
+## Amendment (2026-12-30, KAY-175): moving a note between containers
+
+The ladder section says a cross-container move is "its own verb, never a side effect of `PATCH path`".
+It is shipped as `PATCH /notes/{ref}` carrying an explicit `workspace_id`, which is a separate field and
+a separate authorization step, not a path edit:
+
+- **Authorization.** `MANAGE` on the source: a personal note's owner, or the `owner` role in its
+  workspace (an editor can move notes around inside a workspace but not out of it). `WRITE` on the
+  destination: an `editor` or `owner` role. Both refusals are `403`; a destination the caller is not in
+  and one that does not exist answer identically, as on create. A missing note is `404`.
+- **Explicit.** The field must be sent; `null` means personal, and omitting it leaves the container
+  alone. Sending the note's current container is a no-op. There is no server-side confirmation round
+  trip: the explicitness is the confirmation, and the CLI is `note move REF --workspace ID` or
+  `--personal`, with no prompt (ADR 0005).
+- **Unchanged.** The `NOTE-n` ref (ADR 0008) and the `path`, which is relative to its container. No
+  version is cut and `updated_at` moves only because the row changed.
+- **Links.** `rehome_note_links` runs in the same transaction: edges into the note from notes now
+  outside its container lose their `resolved_id` (the row stays, as a link to a title); its own
+  `[[Title]]` edges re-resolve inside the new container or go unresolved; unresolved edges in the new
+  container that name its title now point at it.
+- **Leaving.** `GET /me` returns the caller's account id and email, so a member can leave with
+  `DELETE /workspaces/{id}/members/{me}` (CLI `member-leave`); the last `owner` leaving is a `409`.
+
 ## Alternatives considered
 
 - **B, path-prefix ownership.** Closest to the original wording ("folders and the notes under them"), but

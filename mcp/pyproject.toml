@@ -4,7 +4,8 @@ name = "kaya-mcp"
 # write that would change under format carries a `help` hint. Behavioural, so a minor bump.
 # 0.7.0 — KAY-140: `list_notes` and `search_notes` gain `cursor` and `limit` (no new tool; ADR 0015
 # precondition 3). Behavioural, so a minor bump.
-version = "0.7.0"
+# 0.8.0 — KAY-223 (ADR 0019): the `list_workspaces` tool, the seventh. Needs `kaya-client` 0.26.0.
+version = "0.8.0"
 description = "kaya's MCP server — a thin adapter over kaya-client"
 readme = "README.md"
 license = "Apache-2.0"

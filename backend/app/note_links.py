@@ -260,3 +260,33 @@ def resolve_pending_note_links(session: Session, note: Note) -> None:
         )
         .values(resolved_id=note.id)
     )
+
+
+def rehome_note_links(session: Session, note: Note) -> None:
+    """Re-resolve every edge touching `note` after it changed container (ADR 0017's amendment).
+
+    Call after ``note.workspace_id`` has been set and the session flushed. Three passes, all inside
+    the caller's transaction:
+
+    1. Edges *into* `note` from notes now outside its container lose their ``resolved_id``: the row
+       stays (a link to a title, not yet a note) but can no longer name a note its source cannot
+       read.
+    2. Edges *out of* `note` re-resolve by title inside the new container, or go unresolved.
+    3. Unresolved edges in the new container that name `note.title` now point at it.
+    """
+    session.execute(
+        update(NoteLink)
+        .where(
+            NoteLink.resolved_id == note.id,
+            NoteLink.source_note_id != note.id,
+            NoteLink.source_note_id.not_in(note_ids_in_container(note)),
+        )
+        .values(resolved_id=None)
+    )
+    outgoing = session.scalars(
+        select(NoteLink).where(NoteLink.source_note_id == note.id, NoteLink.target_kind == "NOTE")
+    ).all()
+    by_title = _notes_by_title(session, note, {row.target_ref for row in outgoing})
+    for row in outgoing:
+        row.resolved_id = by_title.get(row.target_ref)
+    resolve_pending_note_links(session, note)
