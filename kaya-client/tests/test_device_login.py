@@ -65,6 +65,26 @@ def test_request_device_code_sends_the_requested_scope() -> None:
     assert json.loads(handler.seen.content) == {"scope": "read"}
 
 
+def test_request_device_code_sends_a_narrowing_only_when_asked() -> None:
+    handler = responder(200, CODE_BODY)
+    request_device_code(
+        BASE_URL, "write", workspace_ids=[3, 5], allow_personal=False, client=client_over(handler)
+    )
+
+    assert json.loads(handler.seen.content) == {
+        "scope": "write",
+        "workspace_allow": [3, 5],
+        "allow_personal": False,
+    }
+
+
+def test_request_device_code_can_ask_for_no_workspace_at_all() -> None:
+    handler = responder(200, CODE_BODY)
+    request_device_code(BASE_URL, "write", workspace_ids=[], client=client_over(handler))
+
+    assert json.loads(handler.seen.content) == {"scope": "write", "workspace_allow": []}
+
+
 def test_request_device_code_raises_transport_error_when_unreachable() -> None:
     def handle(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("connection refused", request=request)

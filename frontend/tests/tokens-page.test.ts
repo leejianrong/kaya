@@ -56,6 +56,9 @@ beforeEach(() => {
         ? jsonResponse(401, { error: { code: 'unauthorized', message: 'not authenticated' } })
         : jsonResponse(200, session)
     }
+    if (url === '/api/v1/workspaces') {
+      return jsonResponse(200, [{ id: 7, name: 'Platform' }])
+    }
     if (url === '/auth/github/authorize') {
       return jsonResponse(200, { authorization_url: 'https://github.com/login/oauth/authorize?x=1' })
     }
@@ -157,6 +160,38 @@ describe('signed in', () => {
       'alice@example.com',
     )
     expect(host.querySelector('[data-testid="token-list"]')).toBeNull()
+  })
+
+  it("shows each token's allow-list, naming workspaces and saying so when there is none", async () => {
+    tokens = [
+      {
+        id: 1,
+        name: 'agent',
+        token_prefix: 'kaya_pat_aaaa',
+        scope: 'write',
+        created_at: '2026-09-25T00:00:00Z',
+        last_used_at: null,
+        expires_at: null,
+        workspace_allow: [7],
+        allow_personal: false,
+      } as (typeof tokens)[number],
+      {
+        id: 2,
+        name: 'old',
+        token_prefix: 'kaya_pat_bbbb',
+        scope: 'write',
+        created_at: '2026-09-25T00:00:00Z',
+        last_used_at: null,
+        expires_at: null,
+      },
+    ]
+    render()
+    await until(() => host.querySelectorAll('[data-testid="token-reach"]').length === 2, 'the list')
+
+    const reach = [...host.querySelectorAll('[data-testid="token-reach"]')].map(
+      (el) => el.textContent,
+    )
+    expect(reach).toEqual(['Only Platform', 'All notes and workspaces'])
   })
 
   it('creates a token, shows the secret exactly once, and lists it afterwards', async () => {

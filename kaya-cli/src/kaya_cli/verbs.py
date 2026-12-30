@@ -108,6 +108,7 @@ from kaya_client import (
     TOKEN_ENV,
     KayaClient,
     Payload,
+    UsageError,
     api_url,
     open_client,
     path_payload,
@@ -442,6 +443,25 @@ def _config_set(args: Namespace) -> Payload:
 # ------------------------------------------------------------------------------- auth
 
 
+def _login_narrowing(args: Namespace) -> dict[str, object]:
+    """ADR 0020: `--workspace ID` (repeatable), `--personal-only` and `--no-personal` become the
+    token's allow-list, and nothing at all when none was given. A narrowing that reaches nothing
+    is a usage error here rather than a `422` after the browser has opened."""
+    ids = list(args.workspace_ids or [])
+    if args.personal_only and (ids or args.no_personal):
+        raise UsageError("--personal-only cannot be combined with --workspace or --no-personal")
+    if args.no_personal and not ids:
+        raise UsageError("--no-personal needs at least one --workspace ID")
+    narrowing: dict[str, object] = {}
+    if args.personal_only:
+        narrowing["workspace_ids"] = []
+    elif ids:
+        narrowing["workspace_ids"] = ids
+    if args.no_personal:
+        narrowing["allow_personal"] = False
+    return narrowing
+
+
 def _auth_login(args: Namespace) -> Payload:
     """`kaya auth login` (ADR 0013, KAN-1743): RFC 8628 device-flow login, no token required to
     start — the same reason `config show` is a local verb, this one must be too: `open_client()`
@@ -463,7 +483,7 @@ def _auth_login(args: Namespace) -> Payload:
     `write_settings`' own effective-configuration row, the identical shape `config set --token`
     already produces, so the confirmation says "token: set" rather than repeating the secret.
     """
-    code = request_device_code(api_url(), args.scope)
+    code = request_device_code(api_url(), args.scope, **_login_narrowing(args))
     print(f"First, visit this link in your browser:\n\n  {code.verification_uri_complete}\n")
     print(f"If it doesn't open automatically, enter this code: {code.user_code}\n")
     webbrowser.open(code.verification_uri_complete)

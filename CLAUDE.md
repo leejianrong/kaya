@@ -176,6 +176,10 @@ These have tests; you will meet them as a failing build otherwise. Full accounts
   `/graph`; `app/api/container_filter.py`). It is a `.where()` (`in_workspace`) on top of
   `notes_visible_to`/`notes_in_trash`, a non-member workspace is `404 workspace_not_found`, and the value
   is bound into the keyset cursor's scope like `q`. `kaya note list|trash --workspace ID | --personal`.
+- **A token's workspace allow-list is applied in `app/auth/authorization.py` and nowhere else**
+  (ADR 0020): `within_token_allow` on every membership statement and `allow_personal` on the personal
+  branches. It only removes access, so a new membership query must go through it, or a narrowed token
+  reaches what it should not. `token_not_allowed` is the code for "personal space/new workspace refused".
 - **A `PATCH` is guarded only if `if_updated_at` is sent, and only over `body`** (ADR 0009). The CLI's
   only guard flag is `--if-updated-at`; there is no `--force`, and the client never fetches the
   precondition itself.

@@ -29,6 +29,7 @@ repository.
 | [0014 — OAuth authorization_code + PKCE grant for hosted MCP clients](https://github.com/leejianrong/kaya/blob/main/docs/adr/0014-oauth-authorization-code-pkce-grant.md) | The grant a browser-based MCP client runs against `/mcp`. It mints a one-hour token with a rotating refresh token (amended by ADR 0016). |
 | [0016 — Short-lived access tokens with rotating refresh tokens](https://github.com/leejianrong/kaya/blob/main/docs/adr/0016-short-lived-tokens-and-refresh-rotation.md) | Why an interactive login gets a one-hour token and a single-use refresh token, and why a hand-made token stays long-lived. |
 | [0017 — Workspaces and a READ < WRITE < MANAGE access ladder](https://github.com/leejianrong/kaya/blob/main/docs/adr/0017-workspaces-and-the-access-ladder.md) | How a group of people shares notes, which levels of access exist, and why a note's folder never decides who can read it. |
+| [0020 — An optional workspace allow-list on a token](https://github.com/leejianrong/kaya/blob/main/docs/adr/0020-token-workspace-allow-list.md) | A token can be limited to some workspaces, with or without your personal notes. It can only lose access, never gain it. |
 
 ## Where else the reasoning lives
 

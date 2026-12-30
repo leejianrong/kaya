@@ -806,6 +806,27 @@ def _add_auth_verbs(auth_commands, flags: argparse.ArgumentParser) -> None:
         default="write",
         help="access to request: write (default), write-no-delete (no deletes) or read",
     )
+    login.add_argument(
+        "--workspace",
+        dest="workspace_ids",
+        type=int,
+        action="append",
+        metavar="ID",
+        help=(
+            "limit the token to this workspace (ADR 0020); repeat for several. The consent screen "
+            "pre-selects them and you may narrow further. A token can only lose access this way"
+        ),
+    )
+    login.add_argument(
+        "--personal-only",
+        action="store_true",
+        help="limit the token to your personal notes: no workspace at all",
+    )
+    login.add_argument(
+        "--no-personal",
+        action="store_true",
+        help="keep your personal notes out of the token's reach (needs --workspace)",
+    )
 
     auth_commands.add_parser(
         verbs.LOGOUT,
