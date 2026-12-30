@@ -9,7 +9,10 @@ name = "kaya-mcp"
 # `kaya-client` 0.27.0.
 # 0.10.0 — KAY-219 (ADR 0019): `list_tree`, `move_note`, `delete_note`, `restore_note`. Needs
 # `kaya-client` 0.29.0.
-version = "0.11.0"
+# 0.11.0 — KAY-205: search operator wording in `search_notes`.
+# 0.12.0 — KAY-220 (ADR 0019): `note_outline`; `get_note` gains `section`; `edit_note` gains
+# `section` and `append`. Needs `kaya-client` 0.30.0.
+version = "0.12.0"
 description = "kaya's MCP server — a thin adapter over kaya-client"
 readme = "README.md"
 license = "Apache-2.0"

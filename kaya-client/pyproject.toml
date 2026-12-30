@@ -112,7 +112,9 @@ name = "kaya-client"
 # `?workspace_id=<id>|personal`.
 # 0.29.0 — KAY-219 (ADR 0019): `note_tree` (one folder level, grouped client-side) and `every_note`
 # takes `workspace_id` / `personal`.
-version = "0.29.0"
+# 0.30.0 — KAY-220 (ADR 0019): `note_outline`, `edit_section`, `append_to_note`, `get_note(section=)`;
+# the pure heading/section text lives in `kaya_client.sections`.
+version = "0.30.0"
 description = "The shared core for kaya: the API client and the one payload-shaping seam"
 readme = "README.md"
 license = "Apache-2.0"

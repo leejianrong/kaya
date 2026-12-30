@@ -321,3 +321,67 @@ def test_there_is_no_purge_tool_and_deletion_is_annotated_destructive() -> None:
     assert tools_["delete_note"].annotations.destructive_hint is True
     assert tools_["list_tree"].annotations.read_only_hint is True
     assert tools_["restore_note"].annotations.destructive_hint is False
+
+
+# ------------------------------------------------------------ outline and sections (KAY-220)
+
+SECTIONED = {**GROCERIES, "body": "# List\n\n## Dairy\n\nmilk\n\n## Veg\n\nkale\n"}
+
+
+def sectioned(fake_api):
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json=SECTIONED)
+        return httpx.Response(200, json={**SECTIONED, **json.loads(request.content)})
+
+    return fake_api(handle)
+
+
+def test_note_outline_returns_the_heading_map(answering) -> None:
+    answering(200, SECTIONED)
+    result = call("note_outline", ref="NOTE-12")
+    assert [h["heading"] for h in result.structured_content["headings"]] == ["List", "Dairy", "Veg"]
+    assert result.structured_content["summary"] == {"count": 3}
+
+
+def test_get_note_section_returns_only_that_section(answering) -> None:
+    answering(200, SECTIONED)
+    result = call("get_note", ref="NOTE-12", section="Veg")
+    assert result.structured_content["body"] == "## Veg\n\nkale"
+
+
+def test_edit_note_section_replaces_that_section(fake_api) -> None:
+    seen = sectioned(fake_api)
+    result = call("edit_note", ref="NOTE-12", section="Dairy", body="oat")
+    assert result.is_error is False
+    sent = json.loads(seen[1].content)
+    assert sent["body"] == "# List\n\n## Dairy\n\noat\n\n## Veg\n\nkale\n"
+    assert sent["if_updated_at"] == SECTIONED["updated_at"]
+
+
+def test_edit_note_append_adds_to_a_section_and_honours_the_callers_guard(fake_api) -> None:
+    seen = sectioned(fake_api)
+    call("edit_note", ref="NOTE-12", append="eggs", section="Dairy", if_updated_at="T")
+    sent = json.loads(seen[1].content)
+    assert "milk\n\neggs\n\n## Veg" in sent["body"] and sent["if_updated_at"] == "T"
+
+
+def test_an_unknown_heading_is_an_error_and_writes_nothing(fake_api) -> None:
+    seen = sectioned(fake_api)
+    message = call_error("edit_note", ref="NOTE-12", section="Fruit", body="x")
+    assert "no section 'Fruit'" in message
+    assert [r.method for r in seen] == ["GET"]
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"append": "x", "body": "y"},
+        {"section": "Dairy", "body": "y", "title": "t"},
+        {"section": "Dairy"},
+    ],
+)
+def test_a_section_edit_refuses_fields_it_would_ignore(fake_api, arguments) -> None:
+    seen = sectioned(fake_api)
+    call_error("edit_note", ref="NOTE-12", **arguments)
+    assert seen == []

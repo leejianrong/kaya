@@ -197,7 +197,8 @@ These have tests; you will meet them as a failing build otherwise. Full accounts
   reaches what it should not. `token_not_allowed` is the code for "personal space/new workspace refused".
 - **A `PATCH` is guarded only if `if_updated_at` is sent, and only over `body`** (ADR 0009). The CLI's
   only guard flag is `--if-updated-at`; there is no `--force`, and the client never fetches the
-  precondition itself.
+  precondition itself, except for `note edit --section` / `note append` (KAY-220): a read-modify-write
+  whose new body is only right against what it read, so it is guarded by that read unless you pass one.
 - **`kaya note move` delegates to `update_note`, never its own endpoint** (ADR 0008), pinned
   byte-identical on the wire against `edit --path`.
 - **A config write is read-modify-write** (`kaya_client/config.py`): JSON, so a hand-set key like

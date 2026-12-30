@@ -326,6 +326,8 @@ def test_the_published_verb_set_is_pinned() -> None:
         ("note", "restore"),
         ("note", "purge"),
         ("note", "tree"),
+        ("note", "outline"),
+        ("note", "append"),
         ("note", "export"),
         ("note", "import"),
         ("config", "set"),

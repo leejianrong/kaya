@@ -173,11 +173,14 @@ def list_notes(
 
 
 @server.tool()
-def get_note(ref: str, fields: list[str] | None = None) -> dict[str, Any]:
+def get_note(
+    ref: str, fields: list[str] | None = None, section: str | None = None
+) -> dict[str, Any]:
     """Read one note, addressed as `NOTE-12`, `note-12` or `12` — every spelling resolves the same
-    way (ADR 0008), because the ref reaches the API untouched."""
+    way (ADR 0008), because the ref reaches the API untouched. `section` (a heading from
+    `note_outline`) returns only that section as the body."""
     try:
-        payload = tools.get_note(ref)
+        payload = tools.get_note(ref, section)
         return render(payload, fields=fields, text_limit=_text_limit(), fmt="data")
     except KayaError as failure:
         _fail(failure)
@@ -201,10 +204,17 @@ def edit_note(
     path: str | None = None,
     if_updated_at: str | None = None,
     format: bool = False,  # noqa: A002 - the wire field's own name (KAN-1814)
+    section: str | None = None,
+    append: str | None = None,
 ) -> dict[str, Any]:
     """Change a note; fields not named are left alone.
 
     `format=True` also formats the body in the same save; alone it is a format-only call.
+
+    To avoid rewriting a page: `section` (a heading from `note_outline`) with `body` replaces just
+    that section, heading kept; `append` adds text at the end of the note, or of `section`. An
+    unknown heading is an error and writes nothing. These take no title or path, and the write is
+    guarded by what was read unless you pass `if_updated_at`.
 
     `if_updated_at` is ADR 0009's precondition, opt-in exactly as `kaya note edit
     --if-updated-at` is: omit it for a plain overwrite, or echo back the `updated_at` an earlier
@@ -213,7 +223,14 @@ def edit_note(
     """
     try:
         payload = tools.edit_note(
-            ref, title=title, body=body, path=path, if_updated_at=if_updated_at, format=format
+            ref,
+            title=title,
+            body=body,
+            path=path,
+            if_updated_at=if_updated_at,
+            format=format,
+            section=section,
+            append=append,
         )
         return render(payload, text_limit=_text_limit(), fmt="data")
     except KayaError as failure:
@@ -324,5 +341,16 @@ def restore_note(ref: str) -> dict[str, Any]:
     try:
         payload = tools.restore_note(ref)
         return render(payload, text_limit=_text_limit(), fmt="data")
+    except KayaError as failure:
+        _fail(failure)
+
+
+@server.tool(annotations=ToolAnnotations(readOnlyHint=True))
+def note_outline(ref: str, fields: list[str] | None = None) -> dict[str, Any]:
+    """A note's heading map: `line`, `level` and `heading` for each heading. Read it before the
+    note, then `get_note(ref, section=...)` for the part you need."""
+    try:
+        payload = tools.note_outline(ref)
+        return render(payload, fields=fields, text_limit=_text_limit(), fmt="data")
     except KayaError as failure:
         _fail(failure)

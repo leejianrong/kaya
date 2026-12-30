@@ -48,6 +48,7 @@ from urllib.parse import quote, urlencode
 
 import httpx
 
+from kaya_client import sections
 from kaya_client.errors import RETRY_AFTER_KEY, ApiError, TransportError, UsageError
 from kaya_client.frontmatter import PATH_KEY, REF_KEY, TITLE_KEY, compose_document, parse_document
 from kaya_client.history import number_versions, unified_diff
@@ -198,6 +199,11 @@ TRASH_SEGMENT = "/trash"
 TRASHED_NOUN = "trashed note"
 TRASH_COLUMNS = ("ref", "title", "path", "deleted_at")
 """KAY-139: the trash list's default human row: the note's, plus when it was trashed."""
+
+OUTLINE_NOUN = "heading"
+OUTLINE_ENVELOPE = "headings"
+OUTLINE_COLUMNS = ("line", "level", "heading")
+"""KAY-220: a note's heading map."""
 
 TREE_NOUN = "entry"
 TREE_ENVELOPE = "entries"
@@ -478,8 +484,11 @@ class KayaClient:
         """
         return self.list_notes(limit=max(limit, 1)).limited_to(limit).with_next_cursor(None)
 
-    def get_note(self, ref: str) -> Payload:
+    def get_note(self, ref: str, *, section: str | None = None) -> Payload:
         """One note, addressed as ``NOTE-12``, ``note-12`` or bare ``12``.
+
+        ``section`` (KAY-220) narrows ``body`` to that heading's section (heading line included),
+        cut here from the one note this reads. An unknown heading is a ``UsageError``.
 
         The identifier reaches the API **unchanged in meaning**. ADR 0008 puts every spelling of a
         ref through one resolver in `backend/app/api/refs.py`, so a missing note is the same `404`
@@ -492,7 +501,75 @@ class KayaClient:
         inherited the fix instead of re-deriving it.
         """
         body = self._request("GET", self._note_path(ref))
+        if section is not None:
+            body = {**body, "body": sections.read_section(ref, body.get("body", ""), section)}
         return self._note(body)
+
+    def note_outline(self, ref: str) -> Payload:
+        """The heading map of one note (KAY-220): ``level``, ``heading`` and ``line`` per heading,
+        so a caller can read one section with ``get_note(section=...)`` instead of the page."""
+        body = self._request("GET", self._note_path(ref))
+        records = [
+            {"line": h.line, "level": h.level, "heading": h.text}
+            for h in sections.outline(body.get("body", ""))
+        ]
+        return Payload.collection(
+            noun=OUTLINE_NOUN,
+            envelope_key=OUTLINE_ENVELOPE,
+            records=records,
+            columns=OUTLINE_COLUMNS,
+        )
+
+    def edit_section(
+        self,
+        ref: str,
+        section: str,
+        text: str,
+        *,
+        if_updated_at: str | None = None,
+        format: bool = False,  # noqa: A002 - the wire field's own name
+    ) -> Payload:
+        """Replace one section's content (its heading stays): a read, then one body ``PATCH``."""
+        return self._edit_body(
+            ref,
+            lambda body: sections.replace_section(ref, body, section, text),
+            if_updated_at,
+            format,
+        )
+
+    def append_to_note(
+        self,
+        ref: str,
+        text: str,
+        *,
+        section: str | None = None,
+        if_updated_at: str | None = None,
+        format: bool = False,  # noqa: A002 - the wire field's own name
+    ) -> Payload:
+        """Append ``text`` to the end of a section, or of the note when ``section`` is ``None``."""
+        return self._edit_body(
+            ref,
+            lambda body: sections.append_to_section(ref, body, section, text),
+            if_updated_at,
+            format,
+        )
+
+    def _edit_body(
+        self,
+        ref: str,
+        change: Callable[[str], str],
+        if_updated_at: str | None,
+        format: bool,  # noqa: A002 - the wire field's own name
+    ) -> Payload:
+        """A read-modify-write of the body (KAY-220). Unlike ``update_note`` this *does* fetch the
+        precondition: the new body is derived from what was just read, so it is only correct against
+        that version. The caller's own ``if_updated_at`` wins when given (a stale one is the usual
+        ADR 0009 `409`); otherwise the read's ``updated_at`` closes the read-to-write window."""
+        current = self._request("GET", self._note_path(ref))
+        guard = if_updated_at if if_updated_at is not None else current.get("updated_at")
+        return self.update_note(
+            ref, body=change(current.get("body", "")), if_updated_at=guard, format=format
+        )
 
     def create_note(
         self,

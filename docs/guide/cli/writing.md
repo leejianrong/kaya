@@ -76,6 +76,20 @@ different requests.
     ([ADR 0008](https://github.com/leejianrong/kaya/blob/main/docs/adr/0008-note-identity.md): a
     note's identity is its ref, never its path).
 
+### One section at a time: `--section` and `note append`
+
+```bash
+kaya note outline NOTE-12                                   # the headings
+kaya note edit NOTE-12 --section Goals --body-file goals.md # replace one section, heading kept
+kaya note append NOTE-12 --section Goals --body "- ship it" # add to the end of a section
+kaya note append NOTE-12 --body "Addendum"                  # or to the end of the note
+```
+
+A section is a heading and everything under it up to the next heading of the same or a higher
+level. An unknown heading is exit 2 and lists the real ones; name a repeated heading as
+`Heading#2`. These read the note first and guard the write with what they read, so a concurrent
+edit is a `409`; pass `--if-updated-at` to guard against an earlier read instead.
+
 ### Formatting is a second pass: `note format`
 
 A write is stored exactly as sent; nothing formats a body implicitly. When the body you just saved
