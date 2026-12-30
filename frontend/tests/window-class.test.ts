@@ -105,23 +105,26 @@ describe('shellRegions', () => {
   const home = { name: 'home' } as const
   const note = { name: 'note', ref: 'NOTE-1' } as const
 
-  it('compact: the list and the note are separate screens', () => {
+  it('compact: the list is a drawer, so it and the note are both rendered (KAY-209)', () => {
     expect(shellRegions('compact', home, true)).toMatchObject({
+      nav: false,
       list: true,
-      main: false,
+      main: true,
       supporting: { kind: 'none' },
     })
     expect(shellRegions('compact', note, true)).toMatchObject({
-      list: false,
+      nav: false,
+      list: true,
       main: true,
       supporting: { kind: 'sheet' },
     })
   })
 
-  it('compact: every non-note screen is main alone', () => {
-    for (const name of ['graph', 'settings', 'tokens', 'pandan', 'device'] as const) {
-      expect(shellRegions('compact', { name }, true)).toMatchObject({ list: false, main: true })
+  it('compact: every screen has the drawer, except the bare device page', () => {
+    for (const name of ['graph', 'settings', 'tokens', 'pandan'] as const) {
+      expect(shellRegions('compact', { name }, true)).toMatchObject({ list: true, main: true })
     }
+    expect(shellRegions('compact', { name: 'device' }, true)).toMatchObject({ list: false, main: true })
   })
 
   it('medium and expanded keep the list beside the note; the pane goes below, then beside', () => {
@@ -142,9 +145,9 @@ describe('shellRegions', () => {
     })
   })
 
-  it('tokens and device never carry the list, at any size', () => {
+  it('device never carries the list, and tokens does (a Settings page, KAY-188), at any size', () => {
     for (const cls of ['compact', 'medium', 'expanded'] as const) {
-      expect(shellRegions(cls, { name: 'tokens' }, true).list).toBe(false)
+      expect(shellRegions(cls, { name: 'tokens' }, true).list).toBe(true)
       expect(shellRegions(cls, { name: 'device' }, true).list).toBe(false)
     }
   })
@@ -160,9 +163,10 @@ describe('shellRegions', () => {
     }
   })
 
-  it('navigation is present whenever there is a credential', () => {
-    expect(shellRegions('compact', home, true).nav).toBe(true)
-    expect(shellRegions('compact', { name: 'tokens' }, true).nav).toBe(true)
+  it('the navigation rail is present from medium up whenever there is a credential', () => {
+    expect(shellRegions('medium', home, true).nav).toBe(true)
+    expect(shellRegions('medium', { name: 'tokens' }, true).nav).toBe(true)
+    expect(shellRegions('compact', home, true).nav).toBe(false)
   })
 })
 

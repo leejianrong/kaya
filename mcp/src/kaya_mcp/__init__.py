@@ -40,11 +40,20 @@ TOOL_NAMES: tuple[str, ...] = (
     "edit_note",
     "search_notes",
     "get_backlinks",
+    "list_workspaces",
+    "list_tree",
+    "move_note",
+    "delete_note",
+    "restore_note",
+    "note_outline",
+    "list_versions",
+    "diff_version",
+    "restore_version",
 )
-"""The frozen tool set (ADR 0006).
+"""The frozen tool set (ADR 0006), plus ADR 0019's additions (list, tree, move, trash, restore).
 
 Narrow on purpose. Every name here must have a CLI verb behind it — the direction is
-``MCP ⊆ CLI``, and V6's parity test proves it. Adding a name is a decision that amends ADR 0006.
+``MCP ⊆ CLI``, and V6's parity test proves it. Adding a name is a decision that amends an ADR.
 """
 
 __all__ = ["TOOL_NAMES", "__version__"]

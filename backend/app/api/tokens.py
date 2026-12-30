@@ -28,6 +28,7 @@ from app.identity.current_user import get_current_active_user
 from app.identity.models import KayaAccount
 from app.identity.pat import PersonalAccessToken, generate_token
 from app.identity.pat_schemas import TokenCreate, TokenCreated, TokenRead
+from app.identity.token_narrowing import require_memberships
 
 router = APIRouter(prefix="/api/v1", tags=["tokens"])
 
@@ -48,6 +49,7 @@ def list_tokens(db: DbSession, user: CurrentUser) -> list[PersonalAccessToken]:
 
 @router.post("/tokens", response_model=TokenCreated, status_code=status.HTTP_201_CREATED)
 def create_token(payload: TokenCreate, db: DbSession, user: CurrentUser) -> TokenCreated:
+    require_memberships(db, user.id, payload)
     raw, prefix, token_hash = generate_token(get_settings().kaya_auth_secret)
     pat = PersonalAccessToken(
         user_id=user.id,
@@ -55,6 +57,8 @@ def create_token(payload: TokenCreate, db: DbSession, user: CurrentUser) -> Toke
         token_hash=token_hash,
         token_prefix=prefix,
         scope=payload.scope.value,
+        workspace_allow=payload.workspace_allow,
+        allow_personal=payload.allow_personal,
         expires_at=payload.expires_at,
     )
     db.add(pat)
@@ -69,6 +73,8 @@ def create_token(payload: TokenCreate, db: DbSession, user: CurrentUser) -> Toke
         created_at=pat.created_at,
         last_used_at=pat.last_used_at,
         expires_at=pat.expires_at,
+        workspace_allow=pat.workspace_allow,
+        allow_personal=pat.allow_personal,
         token=raw,
     )
 

@@ -57,6 +57,7 @@ from app.identity.device_flow import (
     poll_throttle,
 )
 from app.identity.device_flow_schemas import (
+    DeviceApprove,
     DeviceAuthorizationRead,
     DeviceCodeRequest,
     DeviceCodeResponse,
@@ -73,6 +74,7 @@ from app.identity.refresh_token import (
     OAuthRefreshToken,
     generate_refresh_token,
 )
+from app.identity.token_narrowing import require_memberships
 
 router = APIRouter(prefix="/auth/device", tags=["identity"])
 
@@ -102,6 +104,8 @@ def create_device_code(
 ) -> DeviceCodeResponse:
     """Start a device-flow login. No auth — this is the entry point for a CLI with no credential."""
     secret = get_settings().kaya_auth_secret
+    # The CLI has no cookie session yet, so its request cannot be checked against memberships here;
+    # it is only a pre-selection, and approval re-checks whatever is finally chosen.
     device_code = generate_device_code()
     expires_at = datetime.now(UTC) + timedelta(seconds=DEVICE_CODE_TTL_SECONDS)
 
@@ -110,6 +114,8 @@ def create_device_code(
             device_code_hash=hash_token(device_code, secret),
             user_code=generate_user_code(),
             requested_scope=payload.scope.value,
+            workspace_allow=payload.workspace_allow,
+            allow_personal=payload.allow_personal,
             expires_at=expires_at,
         )
         db.add(row)
@@ -152,7 +158,14 @@ async def _parse_token_request_body(request: Request) -> dict:
 
 
 def _mint_access_token(
-    db: Session, *, user_id: Any, name: str, scope: str, client_id: str
+    db: Session,
+    *,
+    user_id: Any,
+    name: str,
+    scope: str,
+    client_id: str,
+    workspace_allow: list[int] | None,
+    allow_personal: bool,
 ) -> tuple[str, PersonalAccessToken, str]:
     """A short-lived access token and its paired refresh token (ADR 0016, KAY-171) → `(raw access
     token, its row, raw refresh token)`. Shared by all three grants so they cannot drift apart.
@@ -160,7 +173,8 @@ def _mint_access_token(
     Flushes, never commits: the caller stamps the row it is redeeming (`redeemed_at`/`consumed_at`)
     and commits once, so a redeemed code can never exist without the token it paid for, nor the
     reverse. The access token is an ordinary `personal_access_token`, so `get_principal` needed no
-    change; only `expires_at` makes it short-lived."""
+    change; only `expires_at` makes it short-lived. The narrowing (ADR 0020) is passed on
+    explicitly, so a refresh cannot forget to carry it over."""
     secret = get_settings().kaya_auth_secret
     now = datetime.now(UTC)
     raw, prefix, token_hash = generate_token(secret)
@@ -170,6 +184,8 @@ def _mint_access_token(
         token_hash=token_hash,
         token_prefix=prefix,
         scope=scope,
+        workspace_allow=workspace_allow,
+        allow_personal=allow_personal,
         expires_at=now + timedelta(seconds=ACCESS_TOKEN_TTL_SECONDS),
     )
     db.add(pat)
@@ -206,9 +222,7 @@ def _exchange_authorization_code(body: dict, request: Request, db: Session) -> J
         return _oauth_error("invalid_request")
 
     row = db.scalars(
-        select(DeviceAuthorization).where(
-            DeviceAuthorization.code_hash == hash_token(code, secret)
-        )
+        select(DeviceAuthorization).where(DeviceAuthorization.code_hash == hash_token(code, secret))
     ).first()
     # Every "not a live, redeemable row" case collapses to `invalid_grant`, uniformly — same
     # "don't turn a lookup into an oracle" convention the device-code branch above follows for
@@ -233,6 +247,8 @@ def _exchange_authorization_code(body: dict, request: Request, db: Session) -> J
         name=f"{client_name or 'OAuth client'} (authorization code)",
         scope=row.requested_scope,
         client_id=client_id,
+        workspace_allow=row.workspace_allow,
+        allow_personal=row.allow_personal,
     )
     row.pat_id = pat.id
     row.redeemed_at = datetime.now(UTC)
@@ -289,6 +305,8 @@ def _exchange_refresh_token(body: dict, db: Session) -> JSONResponse | dict:
         name=old_pat.name,
         scope=old_pat.scope,
         client_id=client_id,
+        workspace_allow=old_pat.workspace_allow,
+        allow_personal=old_pat.allow_personal,
     )
     row.consumed_at = now
     if old_pat.expires_at is not None and old_pat.expires_at <= now:
@@ -353,6 +371,8 @@ async def poll_device_token(request: Request, db: DbSession):
         name="Device flow login",
         scope=row.requested_scope,
         client_id=DEVICE_FLOW_CLIENT_ID,
+        workspace_allow=row.workspace_allow,
+        allow_personal=row.allow_personal,
     )
     row.pat_id = pat.id
     row.redeemed_at = datetime.now(UTC)
@@ -368,6 +388,8 @@ async def poll_device_token(request: Request, db: DbSession):
         created_at=pat.created_at,
         last_used_at=pat.last_used_at,
         expires_at=pat.expires_at,
+        workspace_allow=pat.workspace_allow,
+        allow_personal=pat.allow_personal,
         token=raw,
         refresh_token=refresh_raw,
         expires_in=ACCESS_TOKEN_TTL_SECONDS,
@@ -413,12 +435,24 @@ def _reject_if_already_resolved(row: DeviceAuthorization) -> None:
 
 @router.post("/{user_code}/approve", response_model=DeviceAuthorizationRead)
 def approve_device_authorization(
-    user_code: str, db: DbSession, user: CurrentUser
+    user_code: str, db: DbSession, user: CurrentUser, payload: DeviceApprove | None = None
 ) -> DeviceAuthorization:
     """Approve a pending device-flow login as the calling account. Does **not** mint the PAT — see
-    `DeviceAuthorization`'s own docstring — it only records who approved it."""
+    `DeviceAuthorization`'s own docstring — it only records who approved it, and (ADR 0020) the
+    workspace narrowing they chose, which replaces the one the CLI asked for."""
     row = _get_live_row_or_404(db, user_code)
     _reject_if_already_resolved(row)
+    if payload is not None:
+        require_memberships(db, user.id, payload)
+        row.workspace_allow = payload.workspace_allow
+        row.allow_personal = payload.allow_personal
+    else:
+        # What the CLI asked for was never checked against anything: do it now, on the approver.
+        require_memberships(
+            db,
+            user.id,
+            DeviceApprove(workspace_allow=row.workspace_allow, allow_personal=row.allow_personal),
+        )
     row.status = STATUS_APPROVED
     row.user_id = user.id
     db.commit()

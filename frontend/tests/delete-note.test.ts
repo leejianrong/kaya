@@ -51,7 +51,7 @@ function stubNetwork(): void {
   globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     const method = init?.method ?? 'GET'
-    if (url === '/api/v1/notes' && method === 'GET') {
+    if (url === '/api/v1/notes?workspace_id=personal' && method === 'GET') {
       return json({ notes: deleted ? [OTHER] : [DOOMED, OTHER] })
     }
     if (url === `/api/v1/notes/${DOOMED.ref}` && method === 'DELETE') {

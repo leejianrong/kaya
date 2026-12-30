@@ -69,6 +69,10 @@ class Attachment(Base):
     what a person types, an attachment is bounded by nothing this schema enforces yet, and a 2 GiB
     ceiling is cheap to avoid paying for later."""
 
+    filename: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    """The uploader's display name (basename only, control characters stripped), for the download
+    name and a file chip. Never part of the object key. ``NULL`` for rows from before KAY-228."""
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

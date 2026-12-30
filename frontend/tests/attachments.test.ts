@@ -16,7 +16,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError, NetworkError } from '../src/lib/api'
 import * as auth from '../src/lib/auth'
-import { fetchAttachmentBlobUrl, uploadAttachment } from '../src/lib/attachments'
+import {
+  fetchAttachmentBlobUrl,
+  formatSize,
+  listAttachments,
+  uploadAttachment,
+} from '../src/lib/attachments'
 import { FAKE_TOKEN } from './token'
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -219,5 +224,27 @@ describe('fetchAttachmentBlobUrl: never rejects, whatever went wrong', () => {
     const [, init] = vi.mocked(fetchImpl).mock.calls[0] as [string, RequestInit]
     expect((init.headers as Record<string, string>).Authorization).toBeUndefined()
     expect(url).toMatch(/^blob:/)
+  })
+})
+
+describe('listAttachments and formatSize (KAY-228)', () => {
+  it('returns the rows, and null for any failure', async () => {
+    const rows = [{ id: 1, filename: 'a.pdf', size_bytes: 10 }]
+    const ok = vi.fn(async () => jsonResponse(rows)) as unknown as typeof fetch
+    const bad = vi.fn(async () => jsonResponse({}, 403)) as unknown as typeof fetch
+    const down = vi.fn(async () => {
+      throw new Error('offline')
+    }) as unknown as typeof fetch
+
+    expect(await listAttachments('NOTE-1', { fetchImpl: ok })).toEqual(rows)
+    expect(await listAttachments('NOTE-1', { fetchImpl: bad })).toBeNull()
+    expect(await listAttachments('NOTE-1', { fetchImpl: down })).toBeNull()
+  })
+
+  it('formats byte counts', () => {
+    expect(formatSize(912)).toBe('912 B')
+    expect(formatSize(4300)).toBe('4.2 KB')
+    expect(formatSize(1_572_864)).toBe('1.5 MB')
+    expect(formatSize(250 * 1024 * 1024)).toBe('250 MB')
   })
 })

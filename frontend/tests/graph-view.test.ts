@@ -72,7 +72,7 @@ function render(): Handles {
   mounted.push(
     mount(GraphView, {
       target: host,
-      props: { onexpired: (reason: string) => expired.push(reason) },
+      props: { container: null, onexpired: (reason: string) => expired.push(reason) },
     }),
   )
   flushSync()
@@ -98,7 +98,7 @@ async function settledOn(testid: string): Promise<HTMLElement> {
 
 /** Every node anchor's ref, by the href it addresses. */
 function nodeRefs(): string[] {
-  return Array.from(host.querySelectorAll<HTMLAnchorElement>('a[href^="/notes/"]')).map((anchor) =>
+  return Array.from(host.querySelectorAll<HTMLAnchorElement>('svg a[href^="/notes/"]')).map((anchor) =>
     anchor.getAttribute('href')!.replace('/notes/', ''),
   )
 }

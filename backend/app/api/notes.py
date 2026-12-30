@@ -34,6 +34,7 @@ the exception ``links.py`` is.
 ``GET /notes`` is keyset-paged since KAY-140 (``app/api/paging.py``).
 """
 
+import logging
 import uuid
 from http import HTTPStatus
 from typing import Annotated
@@ -44,6 +45,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
 from app.api.concurrency import enforce_precondition
+from app.api.container_filter import ContainerScope
 from app.api.paging import (
     DEFAULT_LIMIT,
     PageCursor,
@@ -63,32 +65,42 @@ from app.api.schemas import (
     NoteUpdate,
     NoteVersionList,
     NoteVersionRead,
+    SearchHit,
+    SearchList,
     TrashedNoteRead,
     TrashList,
 )
 from app.api.search import SearchTerm
+from app.api.search_context import match_lines
 from app.auth import (
     ROLE_ACCESS,
     Access,
     Principal,
     error_body,
     get_principal,
+    note_access,
     notes_in_trash,
     notes_matching,
     notes_visible_to,
     notes_with_paths,
+    require_personal_space,
+    search_headline,
     search_rank,
     workspace_role_of,
 )
 from app.db import get_session
 from app.folders import FolderMoveError, plan_move, rewrite
 from app.identity.models import KayaAccount
+from app.integrations.dependencies import OptionalObjectStorageDep
+from app.integrations.storage import ObjectStorage, ObjectStorageUnavailable
 from app.markdown_format import format_markdown
 from app.models import Note
-from app.note_links import reconcile_note_links, resolve_pending_note_links
+from app.models.attachment import Attachment
+from app.note_links import reconcile_note_links, rehome_note_links, resolve_pending_note_links
 from app.note_versions import cut_version, note_versions
 
 router = APIRouter(prefix="/api/v1", tags=["notes"])
+_log = logging.getLogger("kaya.attachments")
 
 CurrentPrincipal = Annotated[Principal, Depends(get_principal)]
 DbSession = Annotated[Session, Depends(get_session)]
@@ -138,7 +150,9 @@ def create_note(
     edit. Every note gets one, even ``NoteCreate``'s default empty body — "on every body write, no
     heuristic" (BREADBOARD.md's R13) draws no exception for a body that happens to be ``""``.
     """
-    if payload.workspace_id is not None:
+    if payload.workspace_id is None:
+        require_personal_space(principal)
+    else:
         role = session.scalars(workspace_role_of(principal, payload.workspace_id)).one_or_none()
         if ROLE_ACCESS.get(role or "", Access.READ) < Access.WRITE:
             raise HTTPException(
@@ -168,10 +182,11 @@ def list_notes(
     principal: CurrentPrincipal,
     session: DbSession,
     term: SearchTerm,
+    container: ContainerScope,
     response: Response,
     limit: PageLimit = DEFAULT_LIMIT,
     cursor: PageCursor = None,
-) -> NoteList:
+) -> NoteList | SearchList:
     """Every note the caller may read, newest first — or, with ``?q=``, the ones that match it.
 
     Scoped in SQL by ``notes_visible_to``, not filtered afterwards: SLICES §V1 asks for another
@@ -205,6 +220,9 @@ def list_notes(
     ``next_cursor`` (also the ``X-Next-Cursor`` header, as pandan's) is ``null`` on the last one.
     The cursor carries ``q`` and the order's last ``(key, id)``; see ``app/api/paging.py``. One more
     row than asked is fetched to know whether a next page exists, so no ``COUNT`` runs.
+
+    ``?workspace_id=<id>|personal`` narrows to one container (``container_filter.py``), bound into
+    the cursor like ``q``. A search composes with it.
     """
     rank = None if term is None else search_rank(term)
     statement = (
@@ -212,29 +230,44 @@ def list_notes(
         if term is None
         else notes_matching(principal, term)
     )
+    if container.clause is not None:
+        statement = statement.where(container.clause)
+    scope = container.scope("notes")
     if cursor is not None:
-        key, last_id = decode_cursor(cursor, term)
+        key, last_id = decode_cursor(cursor, term, scope)
         statement = statement.where(
             after_key(Note.updated_at if rank is None else rank, key, last_id)
         )
-    notes = list(session.scalars(statement.limit(limit + 1)))
+    headline = None if term is None else search_headline(term)
+    if headline is not None:
+        statement = statement.add_columns(headline)
+    rows = session.execute(statement.limit(limit + 1)).all()
+    notes = [row[0] for row in rows]
+    headlines = [row[1] if headline is not None else None for row in rows]
     next_cursor = None
     if len(notes) > limit:
         notes = notes[:limit]
         last = notes[-1]
         if rank is None:
-            next_cursor = encode_cursor(None, last.updated_at, last.id)
+            next_cursor = encode_cursor(None, last.updated_at, last.id, scope)
         else:
             last_rank = session.scalar(select(rank).where(Note.id == last.id))
-            next_cursor = encode_cursor(term, float(last_rank), last.id)
+            next_cursor = encode_cursor(term, float(last_rank), last.id, scope)
         response.headers["X-Next-Cursor"] = next_cursor
-    return NoteList(notes=[NoteRead.of(note) for note in notes], next_cursor=next_cursor)
+    if term is None:
+        return NoteList(notes=[NoteRead.of(note) for note in notes], next_cursor=next_cursor)
+    hits = [
+        SearchHit(**NoteRead.of(note).model_dump(), context=match_lines(found))
+        for note, found in zip(notes, headlines, strict=False)
+    ]
+    return SearchList(notes=hits, next_cursor=next_cursor)
 
 
 @router.get("/notes/trash", summary="List the caller's trashed notes, newest-trashed first")
 def list_trash(
     principal: CurrentPrincipal,
     session: DbSession,
+    container: ContainerScope,
     response: Response,
     limit: PageLimit = DEFAULT_LIMIT,
     cursor: PageCursor = None,
@@ -243,14 +276,17 @@ def list_trash(
     ``GET /notes`` with the same default and cap. Declared **before** ``/notes/{ref}`` so ``trash``
     is not parsed as a ref. ``deleted_at DESC, id DESC``; the cursor is scoped to the trash."""
     statement = notes_in_trash(principal).order_by(Note.deleted_at.desc(), Note.id.desc())
+    if container.clause is not None:
+        statement = statement.where(container.clause)
+    scope = container.scope("trash")
     if cursor is not None:
-        key, last_id = decode_cursor(cursor, None, "trash")
+        key, last_id = decode_cursor(cursor, None, scope)
         statement = statement.where(after_key(Note.deleted_at, key, last_id))
     notes = list(session.scalars(statement.limit(limit + 1)))
     next_cursor = None
     if len(notes) > limit:
         notes = notes[:limit]
-        next_cursor = encode_cursor(None, notes[-1].deleted_at, notes[-1].id, "trash")
+        next_cursor = encode_cursor(None, notes[-1].deleted_at, notes[-1].id, scope)
         response.headers["X-Next-Cursor"] = next_cursor
     return TrashList(
         notes=[TrashedNoteRead.model_validate(note) for note in notes], next_cursor=next_cursor
@@ -324,7 +360,9 @@ def move_folder(
     caller's personal space, and a workspace needs an ``editor`` or ``owner`` role, else `403`.
     ``notes_with_paths`` repeats that check in SQL, so a forgotten check here still moves nothing.
     """
-    if payload.workspace_id is not None:
+    if payload.workspace_id is None:
+        require_personal_space(principal)
+    else:
         role = session.scalars(workspace_role_of(principal, payload.workspace_id)).one_or_none()
         if ROLE_ACCESS.get(role or "", Access.READ) < Access.WRITE:
             raise HTTPException(
@@ -354,6 +392,42 @@ def move_folder(
     return FolderMoved(moved=len(changes))
 
 
+def _authorize_container_move(
+    session: Session, principal: Principal, note: Note, destination: int | None
+) -> None:
+    """ADR 0017's amendment: leaving a container needs ``MANAGE``, entering one ``WRITE``.
+
+    A personal note's owner has ``MANAGE``; in a workspace only an ``owner`` role does, so an
+    editor cannot move a note out of the workspace. Both refusals are `403`; a destination the
+    caller is not in answers the same as one that does not exist.
+    """
+    source_role = (
+        session.scalars(workspace_role_of(principal, note.workspace_id)).one_or_none()
+        if note.workspace_id is not None
+        else None
+    )
+    if (note_access(principal, note, source_role) or Access.READ) < Access.MANAGE:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=error_body(
+                "note_forbidden",
+                "moving a note out of a workspace needs the owner role in it",
+            ),
+        )
+    if destination is None:
+        require_personal_space(principal)
+    else:
+        role = session.scalars(workspace_role_of(principal, destination)).one_or_none()
+        if ROLE_ACCESS.get(role or "", Access.READ) < Access.WRITE:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=error_body(
+                    "workspace_forbidden",
+                    "you cannot move notes into that workspace; it needs an editor or owner role",
+                ),
+            )
+
+
 @router.patch("/notes/{ref}", summary="Edit a note, or move it")
 def update_note(
     note: WritableNoteFromRef,
@@ -362,7 +436,12 @@ def update_note(
     response: Response,
     principal: CurrentPrincipal,
 ) -> NoteRead:
-    """Change ``title``, ``body`` and/or ``path``. Omitted fields are left alone.
+    """Change ``title``, ``body``, ``path`` and/or ``workspace_id``. Omitted fields are left alone.
+
+    ``workspace_id`` moves the note to another container (a workspace id, or ``null`` for personal):
+    ``MANAGE`` on the source, ``WRITE`` on the destination, link edges re-resolved inside the new
+    container, ref and path unchanged (ADR 0017's amendment). It must be sent explicitly; sending
+    the note's current container is a no-op.
 
     Moving a note between folders is this route with ``{"path": "…"}`` and nothing else — one
     column, no link rewriting, nothing to break (ADR 0008). There is no separate move endpoint
@@ -402,6 +481,12 @@ def update_note(
     """
     enforce_precondition(session, note, payload)
 
+    moving = "workspace_id" in payload.model_fields_set and (
+        payload.workspace_id != note.workspace_id
+    )
+    if moving:
+        _authorize_container_move(session, principal, note, payload.workspace_id)
+
     changes = payload.changes()
     if payload.format:
         # KAN-1814. After the guard, before anything is applied: a refused write formats nothing,
@@ -421,7 +506,12 @@ def update_note(
     # concurrency token, and a write that moves it without changing anything would invalidate every
     # other client's precondition for no reason. SQLAlchemy would emit no UPDATE anyway; committing
     # only when something changed says so out loud.
-    if changes:
+    if moving:
+        note.workspace_id = payload.workspace_id
+    if changes or moving:
+        if moving:
+            session.flush()
+            rehome_note_links(session, note)
         if "body" in changes:
             reconcile_note_links(session, note)
             cut_version(session, note, principal)
@@ -500,17 +590,37 @@ def restore_note(note: AnyStateWritableNoteFromRef, session: DbSession) -> NoteR
     return NoteRead.of(note)
 
 
+def _delete_objects(storage: ObjectStorage | None, keys: list[str]) -> None:
+    for key in keys:
+        try:
+            if storage is None:
+                raise ObjectStorageUnavailable("object storage is not configured")
+            storage.delete(key)
+        except ObjectStorageUnavailable:
+            _log.warning("attachment object left behind after purge", extra={"object_key": key})
+
+
 @router.delete(
     "/notes/{ref}/purge",
     status_code=status.HTTP_204_NO_CONTENT,
     response_class=Response,
     summary="Permanently delete a trashed note",
 )
-def purge_note(note: AnyStateWritableNoteFromRef, session: DbSession) -> Response:
+def purge_note(
+    note: AnyStateWritableNoteFromRef, session: DbSession, storage: OptionalObjectStorageDep
+) -> Response:
     """The only hard delete: the row, its versions, links and attachment rows go, and cannot come
     back. Refuses a live note (`409 note_not_in_trash`), so a purge is always a second, explicit
-    step after the delete. The ref is never reused (ADR 0008)."""
+    step after the delete. The ref is never reused (ADR 0008).
+
+    The attachment *objects* go too (KAY-232), but only after the row delete has committed: a
+    storage failure is logged and leaves orphaned objects, never a note that cannot be purged.
+    Soft delete and restore never touch objects."""
     _require_in_trash(note)
+    keys = list(
+        session.execute(select(Attachment.r2_key).where(Attachment.note_id == note.id)).scalars()
+    )
     session.delete(note)
     session.commit()
+    _delete_objects(storage, keys)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

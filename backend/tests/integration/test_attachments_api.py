@@ -30,6 +30,8 @@ ALICE_ID = uuid.UUID("11111111-1111-4111-8111-111111111111")
 BOB_ID = uuid.UUID("22222222-2222-4222-8222-222222222222")
 
 NOTES = "/api/v1/notes"
+PNG = b"\x89PNG\r\n\x1a\n"
+WEBP = b"RIFF\x00\x00\x00\x00WEBPVP8 "
 
 
 class FakeObjectStorage:
@@ -41,6 +43,15 @@ class FakeObjectStorage:
         self.put_calls: list[tuple[str, str]] = []
         self.get_calls: list[str] = []
         self.available = True
+        self.delete_calls: list[str] = []
+
+    def delete(self, key: str) -> None:
+        from app.integrations.storage import ObjectStorageUnavailable
+
+        self.delete_calls.append(key)
+        if not self.available:
+            raise ObjectStorageUnavailable("https://r2.invalid is unreachable")
+        self.objects.pop(key, None)
 
     def put(self, key: str, body: Any, *, content_type: str) -> None:
         from app.integrations.storage import ObjectStorageUnavailable
@@ -84,7 +95,11 @@ def client(database_url: str, storage: FakeObjectStorage) -> Iterator[Any]:
 
     from app.auth.principal import Principal
     from app.db import get_sessionmaker
-    from app.integrations.dependencies import get_object_storage, reset_object_storage
+    from app.integrations.dependencies import (
+        get_object_storage,
+        get_optional_object_storage,
+        reset_object_storage,
+    )
     from app.main import app
 
     command.upgrade(_alembic_config(), "head")
@@ -108,6 +123,7 @@ def client(database_url: str, storage: FakeObjectStorage) -> Iterator[Any]:
     }
     override_get_principal(app, known_principals)
     app.dependency_overrides[get_object_storage] = lambda: storage
+    app.dependency_overrides[get_optional_object_storage] = lambda: storage
     try:
         with TestClient(app) as test_client:
             yield test_client
@@ -129,8 +145,13 @@ def create_note(client: Any, token: str = ALICE_TOKEN, **fields: str) -> dict[st
 
 
 def upload(
-    client: Any, ref: str, token: str = ALICE_TOKEN, *, filename: str = "photo.png",
-    content: bytes = b"pretend-image-bytes", content_type: str = "image/png",
+    client: Any,
+    ref: str,
+    token: str = ALICE_TOKEN,
+    *,
+    filename: str = "photo.png",
+    content: bytes = PNG + b"pretend-image-bytes",
+    content_type: str = "image/png",
 ) -> Any:
     return client.post(
         f"{NOTES}/{ref}/attachments",
@@ -152,7 +173,7 @@ def test_uploading_streams_to_storage_and_returns_a_markdown_reference(
     assert response.status_code == 201, response.text
     body = response.json()
     assert body["content_type"] == "image/png"
-    assert body["size_bytes"] == len(b"pretend-image-bytes")
+    assert body["size_bytes"] == len(PNG + b"pretend-image-bytes")
     assert body["markdown"] == f"![photo.png](/api/v1/notes/{note['ref']}/attachments/{body['id']})"
     assert len(storage.put_calls) == 1
     (key, content_type) = storage.put_calls[0]
@@ -211,9 +232,11 @@ def test_uploading_to_a_missing_note_is_the_same_404_as_every_other_ref_route(cl
     bare = upload(client, "9999")
 
     assert prefixed.status_code == bare.status_code == 404
-    assert prefixed.json() == bare.json() == {
-        "error": {"code": "note_not_found", "message": "no such note"}
-    }
+    assert (
+        prefixed.json()
+        == bare.json()
+        == {"error": {"code": "note_not_found", "message": "no such note"}}
+    )
 
 
 def test_an_oversized_upload_is_413_and_never_reaches_storage(
@@ -239,18 +262,140 @@ def test_an_oversized_upload_is_413_and_never_reaches_storage(
     assert storage.put_calls == []
 
 
+def test_a_declared_content_length_over_the_cap_is_413_before_the_body_is_parsed(
+    client: Any, storage: FakeObjectStorage
+) -> None:
+    import os
+
+    from app.config import get_settings
+
+    note = create_note(client)
+    os.environ["KAYA_R2_UPLOAD_MAX_BYTES"] = "4"
+    get_settings.cache_clear()
+    try:
+        response = client.post(
+            f"{NOTES}/{note['ref']}/attachments",
+            headers={**auth(), "Content-Length": str(10 * 1024 * 1024)},
+            content=b"x",
+        )
+    finally:
+        os.environ.pop("KAYA_R2_UPLOAD_MAX_BYTES", None)
+        get_settings.cache_clear()
+
+    assert response.status_code == 413
+    assert response.json()["error"]["code"] == "attachment_too_large"
+    assert storage.put_calls == []
+
+
+# --- KAY-231: content-type allowlist ----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("filename", "content", "content_type"),
+    [
+        ("a.svg", b"<svg xmlns='http://www.w3.org/2000/svg'><script/></svg>", "image/svg+xml"),
+        ("a.html", b"<script>alert(1)</script>", "text/html"),
+        ("a.exe", b"MZ\x90\x00", "application/x-msdownload"),
+        ("a", b"bytes", "application/octet-stream"),
+    ],
+)
+def test_a_type_outside_the_allowlist_is_415_and_never_reaches_storage(
+    client: Any, storage: FakeObjectStorage, filename: str, content: bytes, content_type: str
+) -> None:
+    note = create_note(client)
+
+    response = upload(
+        client, note["ref"], filename=filename, content=content, content_type=content_type
+    )
+
+    assert response.status_code == 415
+    assert response.json()["error"]["code"] == "attachment_type_not_allowed"
+    assert storage.put_calls == []
+
+
+@pytest.mark.parametrize(
+    ("content", "content_type"),
+    [
+        (b"<script>alert(1)</script>", "image/png"),
+        (b"<html>", "application/pdf"),
+        (b"\xff\xfe\x00binary\x80\x81" * 20, "text/plain"),
+    ],
+)
+def test_a_spoofed_type_is_415_and_never_reaches_storage(
+    client: Any, storage: FakeObjectStorage, content: bytes, content_type: str
+) -> None:
+    note = create_note(client)
+
+    response = upload(client, note["ref"], content=content, content_type=content_type)
+
+    assert response.status_code == 415
+    assert response.json()["error"]["code"] == "attachment_type_mismatch"
+    assert storage.put_calls == []
+
+
+def test_a_pdf_and_a_text_file_upload_and_download_as_attachments(client: Any) -> None:
+    note = create_note(client)
+    pdf = upload(
+        client,
+        note["ref"],
+        filename="a.pdf",
+        content=b"%PDF-1.7 body",
+        content_type="application/pdf",
+    )
+    txt = upload(
+        client, note["ref"], filename="a.txt", content="héllo".encode(), content_type="text/plain"
+    )
+    assert pdf.status_code == txt.status_code == 201
+
+    for created, expected in ((pdf, b"%PDF-1.7 body"), (txt, "héllo".encode())):
+        fetched = client.get(
+            f"{NOTES}/{note['ref']}/attachments/{created.json()['id']}", headers=auth()
+        )
+        assert fetched.content == expected
+        assert fetched.headers["content-disposition"].startswith("attachment")
+        assert fetched.headers["x-content-type-options"] == "nosniff"
+
+
+def test_an_image_is_served_inline_with_nosniff_and_a_sandbox_csp(client: Any) -> None:
+    note = create_note(client)
+    created = upload(client, note["ref"])
+
+    fetched = client.get(
+        f"{NOTES}/{note['ref']}/attachments/{created.json()['id']}", headers=auth()
+    )
+
+    assert fetched.headers["content-disposition"].startswith("inline")
+    assert fetched.headers["x-content-type-options"] == "nosniff"
+    assert "sandbox" in fetched.headers["content-security-policy"]
+
+
+def test_a_content_type_with_parameters_is_accepted(client: Any) -> None:
+    note = create_note(client)
+    response = upload(
+        client,
+        note["ref"],
+        filename="n.md",
+        content=b"# hi",
+        content_type="text/markdown; charset=utf-8",
+    )
+    assert response.status_code == 201
+    assert response.json()["content_type"] == "text/markdown"
+
+
 # --- render: KAN-1068 ------------------------------------------------------------------------
 
 
 def test_fetching_an_attachment_returns_its_bytes_and_content_type(client: Any) -> None:
     note = create_note(client)
-    created = upload(client, note["ref"], content=b"the actual bytes", content_type="image/webp")
+    created = upload(
+        client, note["ref"], content=WEBP + b"the actual bytes", content_type="image/webp"
+    )
     attachment_id = created.json()["id"]
 
     response = client.get(f"{NOTES}/{note['ref']}/attachments/{attachment_id}", headers=auth())
 
     assert response.status_code == 200
-    assert response.content == b"the actual bytes"
+    assert response.content == WEBP + b"the actual bytes"
     assert response.headers["content-type"].startswith("image/webp")
 
 
@@ -316,7 +461,7 @@ def test_an_attachment_is_unreachable_through_a_note_that_does_not_own_it(
     """
     alice_note = create_note(client, ALICE_TOKEN, title="Alice's private note")
     alice_upload = upload(
-        client, alice_note["ref"], token=ALICE_TOKEN, content=b"alices-secret-diagram"
+        client, alice_note["ref"], token=ALICE_TOKEN, content=PNG + b"alices-secret-diagram"
     )
     assert alice_upload.status_code == 201, alice_upload.text
     alice_attachment_id = alice_upload.json()["id"]
@@ -344,3 +489,165 @@ def test_the_caller_own_bearer_never_reaches_storage_as_a_credential(
     upload(client, note["ref"])
 
     assert all(ALICE_TOKEN not in str(call) for call in storage.put_calls)
+
+
+# --- KAY-228: names, file links and the listing ---------------------------------------------------
+
+
+def test_a_file_upload_returns_a_link_and_a_name_an_image_returns_an_image(client: Any) -> None:
+    note = create_note(client)
+
+    pdf = upload(
+        client,
+        note["ref"],
+        filename="../Q3 [report].pdf",
+        content=b"%PDF-1.7",
+        content_type="application/pdf",
+    ).json()
+    image = upload(client, note["ref"]).json()
+
+    assert pdf["filename"] == "Q3 [report].pdf"
+    assert (
+        pdf["markdown"] == f"[Q3 report.pdf](/api/v1/notes/{note['ref']}/attachments/{pdf['id']})"
+    )
+    assert image["markdown"].startswith("![photo.png](")
+
+
+def test_a_download_carries_the_recorded_filename(client: Any) -> None:
+    note = create_note(client)
+    created = upload(
+        client,
+        note["ref"],
+        filename="résumé.pdf",
+        content=b"%PDF-1",
+        content_type="application/pdf",
+    ).json()
+
+    fetched = client.get(f"{NOTES}/{note['ref']}/attachments/{created['id']}", headers=auth())
+
+    assert fetched.headers["content-disposition"] == (
+        "attachment; filename*=UTF-8''r%C3%A9sum%C3%A9.pdf"
+    )
+
+
+def test_the_listing_is_scoped_to_the_note_and_to_readers(client: Any) -> None:
+    mine = create_note(client)
+    other = create_note(client, title="other")
+    upload(client, mine["ref"], filename="a.png")
+    upload(client, mine["ref"], filename="b.png")
+    upload(client, other["ref"], filename="c.png")
+
+    listed = client.get(f"{NOTES}/{mine['ref']}/attachments", headers=auth())
+    forbidden = client.get(f"{NOTES}/{mine['ref']}/attachments", headers=auth(BOB_TOKEN))
+
+    assert [a["filename"] for a in listed.json()] == ["a.png", "b.png"]
+    assert forbidden.status_code == 403
+
+
+# --- KAY-232: blobs go on purge, not on soft delete ----------------------------------------------
+
+
+def _attachment_rows() -> int:
+    from sqlalchemy import text
+
+    from app.db import get_sessionmaker
+
+    with get_sessionmaker()() as session:
+        return session.execute(text("SELECT count(*) FROM attachment")).scalar_one()
+
+
+def test_trash_and_restore_keep_the_objects_and_purge_removes_them(
+    client: Any, storage: FakeObjectStorage
+) -> None:
+    note = create_note(client)
+    created = upload(client, note["ref"])
+    path = f"{NOTES}/{note['ref']}"
+
+    assert client.delete(path, headers=auth()).status_code == 204
+    assert storage.delete_calls == [] and len(storage.objects) == 1
+    assert client.post(f"{path}/restore", headers=auth()).status_code == 200
+    fetched = client.get(f"{path}/attachments/{created.json()['id']}", headers=auth())
+    assert fetched.status_code == 200
+
+    client.delete(path, headers=auth())
+    assert client.delete(f"{path}/purge", headers=auth()).status_code == 204
+    assert storage.objects == {}
+    assert len(storage.delete_calls) == 1
+    assert _attachment_rows() == 0
+
+
+def test_purge_succeeds_when_storage_is_down_and_leaves_the_orphan(
+    client: Any, storage: FakeObjectStorage
+) -> None:
+    note = create_note(client)
+    upload(client, note["ref"])
+    path = f"{NOTES}/{note['ref']}"
+    client.delete(path, headers=auth())
+    storage.available = False
+
+    assert client.delete(f"{path}/purge", headers=auth()).status_code == 204
+
+    assert client.get(path, headers=auth()).status_code == 404
+    assert _attachment_rows() == 0
+    assert len(storage.objects) == 1
+
+
+def test_purging_a_note_without_attachments_never_touches_storage(
+    client: Any, storage: FakeObjectStorage
+) -> None:
+    note = create_note(client)
+    path = f"{NOTES}/{note['ref']}"
+    client.delete(path, headers=auth())
+    storage.available = False
+
+    assert client.delete(f"{path}/purge", headers=auth()).status_code == 204
+    assert storage.delete_calls == []
+
+
+# --- KAY-229: delete one attachment ---------------------------------------------------------------
+
+
+def test_deleting_an_attachment_removes_row_and_object(
+    client: Any, storage: FakeObjectStorage
+) -> None:
+    note = create_note(client)
+    created = upload(client, note["ref"]).json()
+    path = f"{NOTES}/{note['ref']}/attachments/{created['id']}"
+
+    assert client.delete(path, headers=auth()).status_code == 204
+
+    assert storage.objects == {}
+    assert client.get(path, headers=auth()).status_code == 404
+    assert _attachment_rows() == 0
+
+
+def test_deleting_survives_storage_being_down(client: Any, storage: FakeObjectStorage) -> None:
+    note = create_note(client)
+    created = upload(client, note["ref"]).json()
+    storage.available = False
+
+    response = client.delete(f"{NOTES}/{note['ref']}/attachments/{created['id']}", headers=auth())
+
+    assert response.status_code == 204
+    assert _attachment_rows() == 0
+
+
+def test_an_attachment_cannot_be_deleted_through_another_note_or_by_a_stranger(
+    client: Any, storage: FakeObjectStorage
+) -> None:
+    """**[mutate]** the same `note_id` clause as the fetch: drop it from `delete_attachment` and
+    the first call below deletes Alice's file through Bob's own note."""
+    alices = create_note(client, ALICE_TOKEN, title="a")
+    bobs = create_note(client, BOB_TOKEN, title="b")
+    created = upload(client, alices["ref"]).json()
+
+    through_other_note = client.delete(
+        f"{NOTES}/{bobs['ref']}/attachments/{created['id']}", headers=auth(BOB_TOKEN)
+    )
+    stranger = client.delete(
+        f"{NOTES}/{alices['ref']}/attachments/{created['id']}", headers=auth(BOB_TOKEN)
+    )
+
+    assert through_other_note.status_code == 404
+    assert stranger.status_code == 403
+    assert _attachment_rows() == 1 and len(storage.objects) == 1

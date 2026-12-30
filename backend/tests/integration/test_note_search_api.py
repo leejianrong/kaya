@@ -495,7 +495,8 @@ def test_a_search_response_carries_exactly_the_note_payload_keys(client: Any) ->
     payload = search(client, "runbook").json()
 
     assert list(payload) == ["notes", "next_cursor"]
-    assert [list(note) for note in payload["notes"]] == [NOTE_PAYLOAD_KEYS]
+    # A search hit is a note plus the lines that matched (KAY-205); nothing else is added.
+    assert [list(note) for note in payload["notes"]] == [[*NOTE_PAYLOAD_KEYS, "context"]]
     assert "search_vector" not in search(client, "runbook").text
     assert ":1A" not in search(client, "runbook").text, "a lexeme string reached the wire"
     assert "rank" not in search(client, "runbook").text, "the rank is a per-query artefact"
@@ -567,3 +568,93 @@ def test_the_predicate_can_use_the_gin_index(client: Any, engine: Any) -> None:
     )
     assert "search_vector @@" in composed, f"the predicate vanished from the plan:\n{composed}"
     assert "Seq Scan" not in composed, f"neither index was used:\n{composed}"
+
+
+# --- operators and context (KAY-205) --------------------------------------------------------------
+
+
+def test_path_filters_by_a_case_insensitive_substring(client: Any) -> None:
+    create(client, title="one", path="projects/Kaya/plan.md", body="deploy")
+    create(client, title="two", path="journal/today.md", body="deploy")
+
+    assert titles(search(client, "deploy path:projects/kaya")) == ["one"]
+    assert titles(search(client, "deploy -path:projects")) == ["two"]
+
+
+def test_a_query_of_only_operators_lists_by_filter_newest_id_first(client: Any) -> None:
+    """No text, so every rank is 0 and ``id DESC`` alone orders the hits: the tie-break, bare."""
+    for name in ("a", "b", "c"):
+        create(client, title=name, path=f"inbox/{name}.md")
+    create(client, title="elsewhere", path="other/x.md")
+
+    assert titles(search(client, "path:inbox")) == ["c", "b", "a"]
+
+
+def test_title_filters_the_title_not_the_body(client: Any) -> None:
+    create(client, title="Sprint plan", body="nothing")
+    create(client, title="other", body="a sprint in the body")
+
+    assert titles(search(client, "title:sprint")) == ["Sprint plan"]
+
+
+def test_an_exact_phrase_and_an_exclusion_still_work_with_operators(client: Any) -> None:
+    create(client, title="a", path="docs/a.md", body="the reading list is long")
+    create(client, title="b", path="docs/b.md", body="a list for reading")
+    create(client, title="c", path="docs/c.md", body="the reading list is short, archived")
+
+    assert titles(search(client, 'path:docs "reading list" -archived')) == ["a"]
+
+
+def test_an_unknown_operator_is_searched_literally(client: Any) -> None:
+    create(client, title="x", body="recipe notes")
+    create(client, title="y", body="recipe notes and also color:red")
+
+    # `color:red` is not an operator, so it is just text for the tsquery parser, never an error.
+    assert search(client, "color:red").status_code == 200
+    assert titles(search(client, "recipe tag:work")) == []
+
+
+def test_operator_only_queries_never_cross_the_owner_boundary(client: Any) -> None:
+    """The scope clause, asserted for the path where no tsquery predicate is present: the owner
+    ``WHERE`` is the only thing keeping Bob's note out."""
+    create(client, token=ALICE_TOKEN, title="mine", path="shared/a.md")
+    create(client, token=BOB_TOKEN, title="his", path="shared/b.md")
+
+    assert titles(search(client, "path:shared", ALICE_TOKEN)) == ["mine"]
+    assert titles(search(client, "path:shared", BOB_TOKEN)) == ["his"]
+
+
+def test_filters_page_with_a_cursor_bound_to_the_query(client: Any) -> None:
+    for name in ("a", "b", "c"):
+        create(client, title=name, path=f"inbox/{name}.md")
+
+    first = client.get(NOTES, params={"q": "path:inbox", "limit": 2}, headers=auth()).json()
+    assert [n["title"] for n in first["notes"]] == ["c", "b"]
+    second = client.get(
+        NOTES,
+        params={"q": "path:inbox", "limit": 2, "cursor": first["next_cursor"]},
+        headers=auth(),
+    ).json()
+    assert [n["title"] for n in second["notes"]] == ["a"]
+    assert second["next_cursor"] is None
+
+    other = client.get(
+        NOTES, params={"q": "path:other", "cursor": first["next_cursor"]}, headers=auth()
+    )
+    assert other.status_code == 400
+
+
+def test_a_hit_carries_the_matching_lines_with_offsets(client: Any) -> None:
+    create(client, title="t", body="intro line\nrestart the runbook now\nunrelated")
+
+    [hit] = search(client, "runbooks").json()["notes"]
+
+    assert [line["text"] for line in hit["context"]] == ["restart the runbook now"]
+    start, end = hit["context"][0]["marks"][0]
+    assert hit["context"][0]["text"][start:end] == "runbook"
+
+
+def test_a_filter_only_hit_has_no_context(client: Any) -> None:
+    create(client, title="t", path="inbox/t.md", body="anything")
+
+    assert search(client, "path:inbox").json()["notes"][0]["context"] == []

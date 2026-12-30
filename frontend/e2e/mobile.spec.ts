@@ -34,25 +34,26 @@ test('the phone layout: list and note are separate screens under a bottom nav', 
   try {
     await page.goto('/')
 
-    // The list is the whole screen: search and New note, no note beside it, no tagline.
+    // KAY-209: the explorer is a drawer over the (empty) note screen, open on arrival: search and
+    // New note inside it, no tagline, and no bottom bar any more.
+    const drawer = page.getByTestId('list-panel')
+    await expect(drawer).toBeVisible()
     await expect(page.getByTestId('search-input')).toBeVisible()
     await expect(page.getByTestId('new-note-button')).toBeVisible()
-    await expect(page.locator('main')).toHaveCount(0)
     await expect(page.locator('.tagline')).toBeHidden()
+    await expect(page.locator('.nav-column')).toHaveCount(0)
     await noHorizontalScroll(page)
+    await expect.poll(async () => Math.round((await drawer.boundingBox())!.width)).toBe(328)
+    expect((await drawer.boundingBox())!.x).toBe(0)
 
-    // Bottom navigation: three destinations, along the bottom edge, each a touch target.
-    const nav = page.getByTestId('nav-column')
-    await expect(nav).toBeVisible()
-    const viewport = page.viewportSize()!
-    const navBox = (await nav.boundingBox())!
-    expect(navBox.y + navBox.height).toBeGreaterThanOrEqual(viewport.height - 1)
-    expect(navBox.width).toBeGreaterThanOrEqual(viewport.width - 1)
-    for (const label of ['notes', 'graph', 'settings']) {
+    // The drawer's foot holds every destination, each a touch target: Files, Search, Graph, Settings.
+    await expect(page.getByTestId('nav-column')).toBeVisible()
+    for (const label of ['notes', 'search', 'graph', 'settings']) {
       const item = page.getByTestId(`nav-item-${label}`)
       await expect(item).toBeVisible()
-      expect((await item.boundingBox())!.height).toBeGreaterThanOrEqual(44)
-      // KAN-1822: each destination has its icon above the label.
+      const box = (await item.boundingBox())!
+      expect(box.height).toBeGreaterThanOrEqual(44)
+      expect(box.width).toBeGreaterThanOrEqual(44)
       await expect(item.locator('svg')).toHaveCount(1)
     }
     await expect(page.getByTestId('nav-item-tokens')).toHaveCount(0)
@@ -62,13 +63,21 @@ test('the phone layout: list and note are separate screens under a bottom nav', 
     await page.getByRole('link', { name: title }).first().click()
     await expect(page).toHaveURL(new RegExp(`/notes/${note.ref}$`))
     await expect(page.getByTestId('title-input')).toHaveValue(title)
-    await expect(page.locator('.sidebar')).toHaveCount(0)
+    await expect(drawer).toBeHidden()
     expect((await page.getByTestId('title-input').boundingBox())!.width).toBeGreaterThanOrEqual(300)
     // KAN-1819: a saved note opens in Read — the rendered note, not the editor.
     await expect(page.getByTestId('mode-read')).toHaveAttribute('aria-pressed', 'true')
     expect((await page.getByTestId('preview').boundingBox())!.width).toBeGreaterThanOrEqual(300)
     await noHorizontalScroll(page)
-    await expect(nav).toBeVisible()
+    // KAY-188: the round buttons are touch targets.
+    for (const id of ['open-drawer', 'toggle-details']) {
+      const box = (await page.getByTestId(id).boundingBox())!
+      expect(box.width).toBeGreaterThanOrEqual(44)
+      expect(box.height).toBeGreaterThanOrEqual(44)
+    }
+    for (const id of ['title-input', 'path-input']) {
+      expect((await page.getByTestId(id).boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    }
 
     // KAN-1827: backlinks and history are behind the Links button, in a sheet, not squashing the
     // document. The sheet's own behaviour is in `mobile-links-sheet.spec.ts`.
@@ -79,27 +88,28 @@ test('the phone layout: list and note are separate screens under a bottom nav', 
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog')).toHaveCount(0)
 
-    // note -> list, by the browser's back button and by the on-screen arrow.
+    // note -> list, by the browser's back button and by the round button (which opens the drawer).
     await page.goBack()
     await expect(page).toHaveURL(/\/$/)
     await expect(page.getByTestId('search-input')).toBeVisible()
 
     await page.getByRole('link', { name: title }).first().click()
     await expect(page.getByTestId('title-input')).toHaveValue(title)
-    await page.getByTestId('back-to-list').click()
-    await expect(page).toHaveURL(/\/$/)
+    await page.getByTestId('open-drawer').click()
+    await expect(drawer).toBeVisible()
     await expect(page.getByTestId('search-input')).toBeVisible()
 
-    // Settings links to Tokens and the pandan connection (both still routes of their own).
+    // Settings is a category list on a phone; Tokens and the pandan connection are still routes of
+    // their own, reached from it (KAY-207).
     await page.getByTestId('nav-item-settings').click()
-    await expect(page.getByTestId('settings-page')).toBeVisible()
+    await expect(page.getByTestId('settings-categories')).toBeVisible()
     await noHorizontalScroll(page)
-    await page.getByTestId('settings-tokens').click()
+    await page.getByTestId('settings-category-tokens').click()
     await expect(page).toHaveURL(/\/tokens$/)
     await noHorizontalScroll(page)
     await expect(page.getByTestId('nav-item-settings')).toHaveAttribute('aria-current', 'page')
     await page.goBack()
-    await page.getByTestId('settings-pandan').click()
+    await page.getByTestId('settings-category-pandan').click()
     await expect(page).toHaveURL(/\/pandan$/)
     await noHorizontalScroll(page)
   } finally {
@@ -119,7 +129,7 @@ test('no authed route scrolls sideways, at the narrowest supported width', async
     await page.setViewportSize({ width: 320, height: 640 })
     for (const path of ['/', `/notes/${note.ref}`, '/graph', '/settings', '/tokens', '/pandan', '/device']) {
       await page.goto(path)
-      await expect(page.getByTestId('nav-column')).toBeVisible()
+      await expect(page.locator('main').first()).toBeVisible()
       await noHorizontalScroll(page)
     }
   } finally {
@@ -152,9 +162,9 @@ test('Read / Edit on a phone: a saved note opens in Read, Split is absent, Edit 
     await expect(page.getByTestId('delete-button')).toHaveCount(0)
     await noHorizontalScroll(page)
 
-    // The segments are touch targets and the control spans the screen.
+    // The segments are touch targets and the control fills the phone bar between the round buttons.
     const switchBox = (await page.getByTestId('mode-switch').boundingBox())!
-    expect(switchBox.width).toBeGreaterThanOrEqual(page.viewportSize()!.width - 40)
+    expect(switchBox.width).toBeGreaterThanOrEqual(page.viewportSize()!.width - 150)
     for (const mode of ['read', 'edit']) {
       expect((await page.getByTestId(`mode-${mode}`).boundingBox())!.height).toBeGreaterThanOrEqual(44)
     }
@@ -188,7 +198,7 @@ test('a note just created through New note opens in Edit, even when Read is what
     // Remember Read for this size class.
     await page.goto(`/notes/${existing.ref}`)
     await page.getByTestId('mode-read').click()
-    await page.getByTestId('back-to-list').click()
+    await page.getByTestId('open-drawer').click()
 
     await page.getByTestId('new-note-button').click()
     await expect(page).toHaveURL(/\/notes\/NOTE-\d+$/)
@@ -225,6 +235,60 @@ test('no mode scrolls sideways on a phone', async ({ authedPage: page, request }
       await expect(page.getByTestId(`mode-${mode}`)).toHaveAttribute('aria-pressed', 'true')
       await noHorizontalScroll(page)
     }
+  } finally {
+    await apiDeleteNote(request, note.ref)
+  }
+})
+
+test('the sidebar drawer: opens from the round button, switches panel, closes by Escape, scrim and swipe (KAY-209)', async ({
+  authedPage: page,
+  request,
+}) => {
+  const note = await apiCreateNote(request, { title: prefixedTitle('mobile-drawer'), body: 'x\n' })
+  try {
+    await page.goto(`/notes/${note.ref}`)
+    const toggle = page.getByTestId('open-drawer')
+    const drawer = page.getByRole('dialog', { name: 'Sidebar' })
+    await expect(drawer).toHaveCount(0)
+
+    await toggle.tap()
+    await expect(drawer).toBeVisible()
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    // The note behind is dimmed and cannot be reached while the drawer is up.
+    await expect(page.getByTestId('drawer-scrim')).toBeVisible()
+    await expect(page.locator('main')).toHaveAttribute('inert', '')
+    await noHorizontalScroll(page)
+
+    // Files and Search are panels of the one drawer; the explorer's state is kept when it returns.
+    await page.getByTestId('nav-item-search').tap()
+    await expect(page.getByTestId('nav-item-search')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('.sidebar')).toHaveCount(0)
+    await page.getByTestId('nav-item-notes').tap()
+    await expect(page.locator('.sidebar')).toBeVisible()
+
+    await page.keyboard.press('Escape')
+    await expect(drawer).toHaveCount(0)
+    await expect(toggle).toBeFocused()
+
+    await toggle.tap()
+    await expect(drawer).toBeVisible()
+    await page.getByTestId('drawer-scrim').tap({ position: { x: 360, y: 400 } })
+    await expect(drawer).toHaveCount(0)
+
+    // A leftward swipe on the drawer closes it.
+    await toggle.tap()
+    await expect(drawer).toBeVisible()
+    // Let the slide-in land: a touch that starts mid-slide may begin on the scrim instead.
+    await expect.poll(async () => Math.round((await drawer.boundingBox())!.x)).toBe(0)
+    const cdp = await page.context().newCDPSession(page)
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x: number, y: number) =>
+      cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
+    await touch('touchStart', 250, 300)
+    for (let x = 250; x >= 120; x -= 10) {
+      await touch('touchMove', x, 302)
+    }
+    await touch('touchEnd', 120, 302)
+    await expect(drawer).toHaveCount(0)
   } finally {
     await apiDeleteNote(request, note.ref)
   }

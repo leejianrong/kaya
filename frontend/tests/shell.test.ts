@@ -354,13 +354,13 @@ describe('the pandan nav link (KAN-1157)', () => {
   const realPathname = window.location.pathname
 
   function stubFetch(meta: () => Response | Promise<Response>): void {
-    window.history.pushState({}, '', '/settings')
+    window.history.pushState({}, '', '/settings/about')
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url === '/api/v1/meta') {
         return meta()
       }
-      if (url === '/api/v1/notes') {
+      if (url === '/api/v1/notes?workspace_id=personal') {
         return jsonResponse(200, { notes: [] })
       }
       return jsonResponse(404, { error: { code: 'not_found', message: `nothing fake at ${url}` } })
@@ -516,7 +516,7 @@ describe('the nav column', () => {
   beforeEach(() => {
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
-      if (url === '/api/v1/notes') {
+      if (url === '/api/v1/notes?workspace_id=personal') {
         return jsonResponse(200, { notes: [] })
       }
       if (url === '/api/v1/meta') {
@@ -572,7 +572,7 @@ describe('the nav column', () => {
     expect(target.querySelector('[data-testid="nav-item-notes"]')?.getAttribute('aria-current')).toBeNull()
   })
 
-  it('still renders, with Settings active, on the /tokens route — no sidebar there to anchor to', async () => {
+  it('still renders, with Settings active, on the /tokens route', async () => {
     window.history.pushState({}, '', '/tokens')
     auth.setToken(FAKE_TOKEN)
     const target = render(App, {})
@@ -581,7 +581,8 @@ describe('the nav column', () => {
     expect(target.querySelector('[data-testid="nav-item-settings"]')?.getAttribute('aria-current')).toBe(
       'page',
     )
-    expect(target.querySelector('.sidebar')).toBeNull()
+    // KAY-188: the same frame as every other Settings page, so the header does not move.
+    expect(target.querySelector('.sidebar')).not.toBeNull()
   })
 
   it('navigates to /graph without a reload when clicked', async () => {
@@ -648,7 +649,7 @@ describe('the mount-time session check (KAN-1791)', () => {
       if (url === '/users/me' && method === 'GET') {
         return jsonResponse(200, { id: 'u1', email: 'jian@example.test' })
       }
-      if (url === '/api/v1/notes') {
+      if (url === '/api/v1/notes?workspace_id=personal') {
         return jsonResponse(200, { notes: [note()] })
       }
       if (url === '/api/v1/meta') {
@@ -678,7 +679,7 @@ describe('the mount-time session check (KAN-1791)', () => {
         usersMeCalls += 1
         return jsonResponse(200, { id: 'u1', email: 'jian@example.test' })
       }
-      if (url === '/api/v1/notes') {
+      if (url === '/api/v1/notes?workspace_id=personal') {
         return jsonResponse(200, { notes: [note()] })
       }
       if (url === '/api/v1/meta') {
@@ -725,7 +726,7 @@ describe('the mount-time session check (KAN-1791)', () => {
         usersMeCalls += 1
         return jsonResponse(200, { id: 'u1', email: 'jian@example.test' })
       }
-      if (url === '/api/v1/notes') {
+      if (url === '/api/v1/notes?workspace_id=personal') {
         return jsonResponse(401, { error: { code: 'invalid_token', message: 'no longer valid' } })
       }
       if (url === '/api/v1/meta') {

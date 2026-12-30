@@ -20,7 +20,7 @@ from kaya_mcp import TOOL_NAMES
 from kaya_mcp.server import server
 
 
-def test_the_registered_tools_are_exactly_the_frozen_six() -> None:
+def test_the_registered_tools_are_exactly_the_frozen_set() -> None:
     names = {tool.name for tool in anyio.run(server.list_tools)}
     assert names == set(TOOL_NAMES)
 
@@ -30,7 +30,14 @@ def test_every_read_tool_declares_a_fields_parameter() -> None:
     named here explicitly as the exemption, so a read tool added later without `fields` fails this
     rather than being noticed only in review.
     """
-    writes = {"create_note", "edit_note"}
+    writes = {
+        "create_note",
+        "edit_note",
+        "move_note",
+        "delete_note",
+        "restore_note",
+        "restore_version",
+    }
     reads = [name for name in TOOL_NAMES if name not in writes]
     assert reads  # the assumption this test rests on: some frozen name is a read
 

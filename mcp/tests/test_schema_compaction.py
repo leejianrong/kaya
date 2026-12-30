@@ -337,6 +337,8 @@ def test_the_advertised_schema_is_pinned_byte_for_byte(fake_api) -> None:
                 },
                 "cursor": {"default": None, "type": ["string", "null"]},
                 "limit": {"default": None, "type": ["integer", "null"]},
+                "workspace": {"default": None, "type": ["integer", "null"]},
+                "personal": {"default": False, "type": "boolean"},
             },
             "type": "object",
         },
@@ -348,6 +350,7 @@ def test_the_advertised_schema_is_pinned_byte_for_byte(fake_api) -> None:
                     "items": {"type": "string"},
                     "type": ["array", "null"],
                 },
+                "section": {"default": None, "type": ["string", "null"]},
             },
             "required": ["ref"],
             "type": "object",
@@ -369,6 +372,8 @@ def test_the_advertised_schema_is_pinned_byte_for_byte(fake_api) -> None:
                 "path": {"default": None, "type": ["string", "null"]},
                 "if_updated_at": {"default": None, "type": ["string", "null"]},
                 "format": {"default": False, "type": "boolean"},
+                "section": {"default": None, "type": ["string", "null"]},
+                "append": {"default": None, "type": ["string", "null"]},
             },
             "required": ["ref"],
             "type": "object",
@@ -383,6 +388,8 @@ def test_the_advertised_schema_is_pinned_byte_for_byte(fake_api) -> None:
                 },
                 "cursor": {"default": None, "type": ["string", "null"]},
                 "limit": {"default": None, "type": ["integer", "null"]},
+                "workspace": {"default": None, "type": ["integer", "null"]},
+                "personal": {"default": False, "type": "boolean"},
             },
             "required": ["q"],
             "type": "object",
@@ -396,6 +403,91 @@ def test_the_advertised_schema_is_pinned_byte_for_byte(fake_api) -> None:
                     "type": ["array", "null"],
                 },
             },
+            "required": ["ref"],
+            "type": "object",
+        },
+        "list_workspaces": {
+            "properties": {
+                "fields": {
+                    "default": None,
+                    "items": {"type": "string"},
+                    "type": ["array", "null"],
+                },
+            },
+            "type": "object",
+        },
+        "list_tree": {
+            "properties": {
+                "path": {"default": None, "type": ["string", "null"]},
+                "workspace": {"default": None, "type": ["integer", "null"]},
+                "personal": {"default": False, "type": "boolean"},
+                "fields": {
+                    "default": None,
+                    "items": {"type": "string"},
+                    "type": ["array", "null"],
+                },
+            },
+            "type": "object",
+        },
+        "note_outline": {
+            "properties": {
+                "ref": {"type": "string"},
+                "fields": {
+                    "default": None,
+                    "items": {"type": "string"},
+                    "type": ["array", "null"],
+                },
+            },
+            "required": ["ref"],
+            "type": "object",
+        },
+        "list_versions": {
+            "properties": {
+                "ref": {"type": "string"},
+                "fields": {
+                    "default": None,
+                    "items": {"type": "string"},
+                    "type": ["array", "null"],
+                },
+            },
+            "required": ["ref"],
+            "type": "object",
+        },
+        "diff_version": {
+            "properties": {
+                "ref": {"type": "string"},
+                "from_version": {"default": None, "type": ["integer", "null"]},
+                "to_version": {"default": None, "type": ["integer", "null"]},
+                "fields": {
+                    "default": None,
+                    "items": {"type": "string"},
+                    "type": ["array", "null"],
+                },
+            },
+            "required": ["ref"],
+            "type": "object",
+        },
+        "restore_version": {
+            "properties": {
+                "ref": {"type": "string"},
+                "version": {"type": "integer"},
+                "if_updated_at": {"default": None, "type": ["string", "null"]},
+            },
+            "required": ["ref", "version"],
+            "type": "object",
+        },
+        "move_note": {
+            "properties": {"ref": {"type": "string"}, "path": {"type": "string"}},
+            "required": ["ref", "path"],
+            "type": "object",
+        },
+        "delete_note": {
+            "properties": {"ref": {"type": "string"}},
+            "required": ["ref"],
+            "type": "object",
+        },
+        "restore_note": {
+            "properties": {"ref": {"type": "string"}},
             "required": ["ref"],
             "type": "object",
         },

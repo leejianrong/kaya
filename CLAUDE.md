@@ -18,8 +18,10 @@ onward, `docs/PLAN.md` §Beyond the MVP, shaped in
 [`docs/roadmap/BREADBOARD.md`](docs/roadmap/BREADBOARD.md)) has shipped a graph view, board embeds,
 export/import, version history, attachments, a Fly.io deploy, a Settings page with format-on-save,
 standalone identity (EPIC-283), device-flow login and a hosted remote MCP endpoint (EPIC-284; its docs pass, KAN-1745 with KAN-1825, shipped), and a mobile-first shell with a Read/Edit/Split mode switch (EPIC-305). Also shipped: rate limiting, short-lived access tokens with rotating refresh tokens (ADR 0016) and the
-workspace data model with its access ladder (ADR 0017, EPIC-326, KAY-174). Open: the workspace
-REST/CLI/MCP/SPA surface (KAY-175: no workspace or member endpoints exist yet), brand and landing page (EPIC-306), and Fly DNS/TLS (needs-human).
+workspace data model with its access ladder (ADR 0017, EPIC-326, KAY-174). The workspace REST, CLI and MCP surface (KAY-175, ADR 0017: `/workspaces` and member routes, `GET /me`,
+`kaya workspaces|member-*|whoami`, cross-container `note move --workspace ID|--personal`, and the
+read-only `list_workspaces` tool) has shipped. Open: the workspace SPA (switcher, members, role-aware
+controls), brand and landing page (EPIC-306), and Fly DNS/TLS (needs-human).
 Pandan board 18 ("kaya - Notes") is the source of truth for what is in flight; read it before
 trusting this paragraph.
 **The published binary lags `main`**: check `gh release list --repo leejianrong/kaya` and each
@@ -75,15 +77,38 @@ unit-tested without a browser, decide everything; components only consume them.
 - **`lib/windowClass.ts`** owns the 600/840 breakpoints. CSS cannot import them, so stylesheets
   mirror the numbers, and `tests/window-class.test.ts` fails if a shell stylesheet uses any other
   width (the one allowance is the 60rem split stack). Do not invent a third breakpoint.
-- **`lib/shell.ts`** (`shellRegions`) says which regions render: compact is a bottom nav with the
-  list and the note as separate screens; `supportingSurface` says backlinks/history are a modal
-  bottom sheet on compact (opened by the top bar's Links button) and an on-demand pane on medium
+- **`lib/desktopChrome.ts`** (KAY-197) decides the expanded layout, measured from Obsidian 1.16.2 (NOTE-62,
+  which has no ribbon, so kaya has none): `desktopChrome(...)` is true at expanded when signed in and not on
+  `device`, and then the shell has **no topbar and no nav column**. The left sidebar runs the full
+  height (300px default: `SidebarChrome` top row with the Notes/Graph switcher and the collapse toggle, the
+  workspace switcher and list, a footer with the app name and Settings); the note column has `PaneHeader`
+  (40px tab bar with one ARIA tab, via `lib/tabs.ts`, then a 40px view header: path breadcrumb, Read/Edit/Split,
+  a `...` menu); the right sidebar is the old supporting pane (`RightRail`, 300px); `StatusBar` floats bottom
+  right (backlinks, words and characters, mode). A collapsed sidebar is reopened from the tab bar. Medium and
+  compact still use the topbar and `NavColumn`. Breadcrumb, counts and tab label are pure helpers there.
+- **`lib/shell.ts`** (`shellRegions`) says which regions render: compact has **no nav bar** (KAY-209):
+  the list is a drawer over the note (`lib/drawer.ts`, below) and `main` always renders; `tokens` is a Settings
+  page with the list like its siblings (only `device` stands alone); `supportingSurface` says backlinks/history are a modal
+  bottom sheet on compact (opened by the phone bar's Links button) and an on-demand pane on medium
   (below the note) and expanded (beside it), closed by default, open state remembered per class.
+- **`lib/drawer.ts`** (KAY-209, NOTE-62 "Phone") is the compact shell's pure half. `.list-panel` becomes a
+  328px (max 86vw) modal drawer that stays mounted (a search, the open folders and the scroll survive); closed
+  it is off-screen and `inert`, open it is `role="dialog"` and the note, phone bar and scrim sit behind it
+  (`inert` is the focus trap). It is open on `/` and closed by every other route (`drawerOpenOnRoute`), a link
+  tap inside closes it, Escape, the scrim and a leftward swipe (`swipeClosesDrawer`; the panel and all its
+  descendants are `touch-action: pan-y`, since a scroll container ends the inherited value) close it, and the
+  round "Open sidebar" button in the phone bar (`data-testid="open-drawer"`) opens it. Its foot
+  (`DrawerFooter.svelte`) is the Files | Search | Graph pill and the Settings gear, with the desktop
+  switcher's `nav-item-*` test ids: that is where the old bottom bar's destinations went, New note is the
+  explorer toolbar's first button. The phone bar holds the round toggle, `ModeSwitch` and the Links button
+  (the sheet stays a bottom sheet: it holds tabs and lifts above the keyboard, and `e2e/mobile-links-sheet`
+  covers it). Touch targets are >= 44px; the graph's SVG nodes are the known exception. `viewport-fit=cover`
+  is set and `.shell` pads the safe-area insets.
 - **`lib/noteMode.ts`** owns Read | Edit | Split (`ModeSwitch.svelte`). It replaced the Preview
-  toggle, which is gone. Split exists only at `expanded` and is *hidden*, never disabled, below 840;
+  toggle, which is gone. Split exists only at `expanded`, and only while the note column is >= 480px (`SPLIT_MIN_NOTE_PX`, KAY-179: list + pane at 1024 left 140px), and is *hidden*, never disabled, otherwise (the remembered choice is not rewritten);
   expanded opens in Edit, narrower opens a saved note in Read and a just-created one in Edit. The mode
   changes the layout around `EditorPane`, never its mount.
-- **`lib/panels.ts`** owns the side-panel widths (KAY-165): list 200-460 (default 272), pane 240-480
+- **`lib/panels.ts`** owns the side-panel widths (KAY-165): list 200-460 (default 300), pane 240-480
   (300), clamped to what the window leaves the note, remembered per class through `lib/shell.ts`. They
   reach CSS as `--left-col`/`--right-col` on `.shell`; a drag sets the property and commits once on
   release (`Resizer.svelte`). Resizing and the list collapse (top-bar button, Ctrl/Cmd+B) exist at
@@ -98,6 +123,12 @@ unit-tested without a browser, decide everything; components only consume them.
   caret into the body. There is no title prompt. Shortcut is `N` with the list focused (never inside a
   field), not Ctrl/Cmd+N, which the browser owns. The unsaved-changes question is asked *before* the
   create, and an active search is cleared.
+- **The tree is the Obsidian explorer (KAY-198).** Rows are one 25px line (`--explorer-row-height`, `--explorer-indent`
+  24px, 1px guides); a filename that is not the title's slug is the tooltip, never a second line. An icon toolbar
+  (new note, new folder, sort, auto-reveal, collapse/expand all) sits above the search box. The tree is **one tab stop**
+  (roving `tabindex`) with arrow keys: the model is `visibleRows`/`navigate` in `lib/tree.ts`, pure and tested.
+  Sort, auto-reveal and the closed folders persist per browser (`lib/explorer.ts`). Rows are 44px on coarse pointers
+  and compact; the row menus become a bottom sheet on compact. A search still renders the flat ranked list.
 - **Organising happens in the tree (KAY-168), and `Sidebar.svelte` only asks.** Every row has a `...` menu
   (Move to, Rename; folders also New note here, New subfolder), the keyboard path via Shift+F10/F2; drag
   onto a folder is a pointer shortcut and is off on coarse pointers (it fights scrolling). Moves and renames
@@ -170,9 +201,18 @@ These have tests; you will meet them as a failing build otherwise. Full accounts
   reachable **only** through a `workspace_member` role, and `note.owner_id` there is provenance that
   grants nothing. A `path` is relative to its container, a wikilink resolves only inside its source
   note's container (`in_container`), and a note list is `notes_visible_to` and nothing else.
+- **`?workspace_id=<id>|personal` narrows a list, never widens it** (KAY-175; `GET /notes`, `/notes/trash`,
+  `/graph`; `app/api/container_filter.py`). It is a `.where()` (`in_workspace`) on top of
+  `notes_visible_to`/`notes_in_trash`, a non-member workspace is `404 workspace_not_found`, and the value
+  is bound into the keyset cursor's scope like `q`. `kaya note list|trash --workspace ID | --personal`.
+- **A token's workspace allow-list is applied in `app/auth/authorization.py` and nowhere else**
+  (ADR 0020): `within_token_allow` on every membership statement and `allow_personal` on the personal
+  branches. It only removes access, so a new membership query must go through it, or a narrowed token
+  reaches what it should not. `token_not_allowed` is the code for "personal space/new workspace refused".
 - **A `PATCH` is guarded only if `if_updated_at` is sent, and only over `body`** (ADR 0009). The CLI's
   only guard flag is `--if-updated-at`; there is no `--force`, and the client never fetches the
-  precondition itself.
+  precondition itself, except for `note edit --section` / `note append` (KAY-220): a read-modify-write
+  whose new body is only right against what it read, so it is guarded by that read unless you pass one.
 - **`kaya note move` delegates to `update_note`, never its own endpoint** (ADR 0008), pinned
   byte-identical on the wire against `edit --path`.
 - **A config write is read-modify-write** (`kaya_client/config.py`): JSON, so a hand-set key like

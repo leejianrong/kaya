@@ -107,6 +107,17 @@ exists, the same fail-loudly instinct the app has for a missing `DATABASE_URL`.
 | `KAYA_R2_REGION` | `auto` | SigV4 needs a region even though R2 isn't regional; Cloudflare's own docs say to send `"auto"`. |
 | `KAYA_R2_UPLOAD_MAX_BYTES` | `26214400` (25 MiB) | Per-attachment cap, enforced while the upload streams in. |
 
+Allowed types: PNG, JPEG, GIF, WebP, AVIF, PDF, ZIP, JSON, plain text, Markdown and CSV. The bytes must
+match the declared type; anything else (SVG and HTML included) is refused with `415`. Only raster
+images are served inline, every other file downloads, and all are sent with `nosniff` and a sandbox
+CSP. Uploading needs write access to the note.
+
+In the editor, paste, drop or pick (Attach) a file. An image is inserted as a markdown image and
+any other file as a markdown link, both pointing at the note's `/attachments/<id>` path. Read mode
+shows images inline (click to enlarge) and files as a chip with name and size that downloads on
+click. Put `|320` at the end of an image's alt text for a width in pixels, and add a quoted title
+after its path for a caption. Deleting a note keeps its files until it is purged from the trash.
+
 ## Observability
 
 | Variable | Default | What it does |

@@ -48,6 +48,8 @@ describe('parseRoute', () => {
     expect(parseRoute('/settings')).toEqual({ name: 'settings' })
     expect(parseRoute('/notes/settings')).toEqual({ name: 'note', ref: 'settings' })
     expect(parseRoute('/settings/extra')).toEqual({ name: 'unknown', path: '/settings/extra' })
+    expect(parseRoute('/settings/hotkeys')).toEqual({ name: 'settings', section: 'hotkeys' })
+    expect(routeHref({ name: 'settings', section: 'about' })).toBe('/settings/about')
   })
 
   it('reads /pandan as the pandan-link route (ADR 0012, KAN-1741)', () => {
@@ -130,6 +132,7 @@ describe('routeHref', () => {
       '/pandan',
       '/settings',
       '/trash',
+      '/workspaces',
       '/device',
     ]) {
       expect(routeHref(parseRoute(path))).toBe(path)

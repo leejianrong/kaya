@@ -41,3 +41,22 @@ def test_diff_defaults_to_previous_vs_latest(capsys, answering) -> None:
 def test_diff_of_an_unknown_version_exits_2(answering) -> None:
     answering(200, VERSIONS)
     assert main(["note", "diff", "NOTE-4", "1", "7"]) == 2
+
+
+def test_restore_version_patches_the_old_body(fake_api) -> None:
+    import httpx
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json=VERSIONS)
+        saved = {"ref": "NOTE-4", "title": "T", **json.loads(request.content)}
+        return httpx.Response(200, json=saved)
+
+    seen = fake_api(handle)
+    assert main(["note", "restore-version", "NOTE-4", "1", "--if-updated-at", "T0"]) == 0
+    assert json.loads(seen[-1].content) == {"body": "one", "if_updated_at": "T0"}
+
+
+def test_restore_of_an_unknown_version_exits_2(answering) -> None:
+    answering(200, VERSIONS)
+    assert main(["note", "restore-version", "NOTE-4", "7"]) == 2

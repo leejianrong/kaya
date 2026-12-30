@@ -47,7 +47,8 @@ from enum import IntEnum
 from typing import Any
 
 from fastapi import HTTPException, status
-from sqlalchemy import ColumnElement, Select, and_, func, or_, select
+from sqlalchemy import ColumnElement, Select, and_, cast, false, func, literal, or_, select, true
+from sqlalchemy.dialects.postgresql import REAL
 from sqlalchemy.orm import load_only
 
 from app.auth.errors import error_body
@@ -55,6 +56,7 @@ from app.auth.principal import Principal
 from app.models import Note, WorkspaceMember
 from app.models.note_link import TARGET_KIND_NOTE, NoteLink
 from app.models.workspace import ROLE_EDITOR, ROLE_OWNER, ROLE_VIEWER
+from app.search_query import Filter, parse_search
 
 
 def note_addressed_as_ref(ref: str) -> Select[tuple[Note]]:
@@ -114,13 +116,39 @@ def workspace_role_of(principal: Principal, workspace_id: int) -> Select[tuple[s
     costs no extra query. It lives here rather than in ``app/api/`` with the other membership
     statements so the one decision, "what may this caller do to this note", reads in one file."""
     return select(WorkspaceMember.role).where(
-        WorkspaceMember.workspace_id == workspace_id, WorkspaceMember.user_id == principal.id
+        WorkspaceMember.workspace_id == workspace_id,
+        WorkspaceMember.user_id == principal.id,
+        within_token_allow(principal),
     )
+
+
+def within_token_allow(principal: Principal) -> ColumnElement[bool]:
+    """ADR 0020: a token's workspace allow-list, as a clause on ``workspace_member``. True for a
+    session or an un-narrowed token. Every membership question is asked through a statement in this
+    module, or in ``app/api/workspaces.py`` through this function, so the list is read in one
+    place: a workspace outside it has no membership row, so it is refused as a non-member is."""
+    if principal.workspace_allow is None:
+        return true()
+    return WorkspaceMember.workspace_id.in_(sorted(principal.workspace_allow))
+
+
+def require_personal_space(principal: Principal) -> None:
+    """``403`` when a token has been narrowed away from the personal space, for a write that would
+    land there (create, move to personal, folder move)."""
+    if not principal.allow_personal:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=error_body(
+                "token_not_allowed", "this token is not allowed to use your personal notes"
+            ),
+        )
 
 
 def visible_workspace_ids(principal: Principal) -> Select[tuple[int]]:
     """Every workspace the caller belongs to, as a subquery. Under every note list."""
-    return select(WorkspaceMember.workspace_id).where(WorkspaceMember.user_id == principal.id)
+    return select(WorkspaceMember.workspace_id).where(
+        WorkspaceMember.user_id == principal.id, within_token_allow(principal)
+    )
 
 
 def writable_workspace_ids(principal: Principal) -> Select[tuple[int]]:
@@ -128,6 +156,7 @@ def writable_workspace_ids(principal: Principal) -> Select[tuple[int]]:
     return select(WorkspaceMember.workspace_id).where(
         WorkspaceMember.user_id == principal.id,
         WorkspaceMember.role.in_([ROLE_EDITOR, ROLE_OWNER]),
+        within_token_allow(principal),
     )
 
 
@@ -142,6 +171,8 @@ def note_access(principal: Principal, note: Note, workspace_role: str | None) ->
     ``resolve_note`` and ignored for a personal note.
     """
     if note.workspace_id is None:
+        if not principal.allow_personal:
+            return None
         return Access.MANAGE if note.owner_id == principal.id else None
     if workspace_role is None:
         return None
@@ -216,10 +247,23 @@ def notes_visible_to(principal: Principal) -> Select[tuple[Note]]:
 
 
 def _readable_by(principal: Principal) -> ColumnElement[bool]:
-    return or_(
-        and_(Note.workspace_id.is_(None), Note.owner_id == principal.id),
-        Note.workspace_id.in_(visible_workspace_ids(principal)),
-    )
+    in_workspaces = Note.workspace_id.in_(visible_workspace_ids(principal))
+    if not principal.allow_personal:
+        return in_workspaces
+    return or_(and_(Note.workspace_id.is_(None), Note.owner_id == principal.id), in_workspaces)
+
+
+def in_workspace(workspace_id: int | None) -> ColumnElement[bool]:
+    """A container filter to ``.where()`` onto a statement that already starts at
+    ``notes_visible_to``/``notes_in_trash``: one workspace, or (``None``) the personal space.
+
+    Narrows only. The caller's readability clause is still on the statement, so naming a workspace
+    they are not in yields nothing rather than reaching it (the route answers that with a 404
+    before ever getting here).
+    """
+    if workspace_id is None:
+        return Note.workspace_id.is_(None)
+    return Note.workspace_id == workspace_id
 
 
 def notes_in_trash(principal: Principal) -> Select[tuple[Note]]:
@@ -254,16 +298,18 @@ def notes_with_paths(principal: Principal, workspace_id: int | None) -> Select[t
     never a body.
     """
     if workspace_id is None:
-        scope = and_(Note.workspace_id.is_(None), Note.owner_id == principal.id)
+        scope = and_(
+            Note.workspace_id.is_(None),
+            Note.owner_id == principal.id,
+            true() if principal.allow_personal else false(),
+        )
     else:
         scope = and_(
             Note.workspace_id == workspace_id,
             Note.workspace_id.in_(writable_workspace_ids(principal)),
         )
     return (
-        select(Note)
-        .where(scope, Note.deleted_at.is_(None))
-        .options(load_only(Note.id, Note.path))
+        select(Note).where(scope, Note.deleted_at.is_(None)).options(load_only(Note.id, Note.path))
     )
 
 
@@ -290,8 +336,42 @@ def _rank(tsquery: ColumnElement[Any]) -> ColumnElement[float]:
 
 def search_rank(term: str) -> ColumnElement[float]:
     """``ts_rank`` of a note against ``term``: the expression ``notes_matching`` orders by (through
-    the same ``_rank``), which a page cursor (KAY-140, ``app/api/paging.py``) compares against."""
-    return _rank(func.websearch_to_tsquery(SEARCH_CONFIG, term))
+    the same ``_rank``), which a page cursor (KAY-140, ``app/api/paging.py``) compares against.
+
+    A query that is only operators (``path:x``) has no text to rank by, so every hit ranks ``0`` and
+    ``id DESC`` alone orders them (KAY-205)."""
+    text = parse_search(term).text
+    if not text:
+        return cast(literal(0.0), REAL)
+    return _rank(func.websearch_to_tsquery(SEARCH_CONFIG, text))
+
+
+HIT_START, HIT_STOP, HIT_GAP = "\x02", "\x03", "\x01"
+"""The marks ``search_headline`` puts round a match and between fragments: control characters, so
+no note's own text can be mistaken for them (``app/api/search_context.py`` splits on them)."""
+
+
+def search_headline(term: str) -> ColumnElement[str] | None:
+    """The ``ts_headline`` of ``note.body`` for ``term``'s text, or ``None`` when the query is only
+    operators. Stemmed like the match itself (``runbooks`` highlights ``runbook``). Added to the
+    page's statement as a column, so it is computed for the rows kept, not for the corpus."""
+    text = parse_search(term).text
+    if not text:
+        return None
+    options = (
+        f"StartSel={HIT_START}, StopSel={HIT_STOP}, FragmentDelimiter={HIT_GAP}, "
+        "MaxFragments=3, MinWords=5, MaxWords=24, ShortWord=2"
+    )
+    return func.ts_headline(
+        SEARCH_CONFIG, Note.body, func.websearch_to_tsquery(SEARCH_CONFIG, text), options
+    )
+
+
+def _contains(column: ColumnElement[str], filt: Filter) -> ColumnElement[bool]:
+    """``column`` contains ``filt.value``, case-insensitively; ``%``, ``_`` and ``\\`` are data."""
+    escaped = filt.value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    clause = column.ilike(f"%{escaped}%", escape="\\")
+    return ~clause if filt.negated else clause
 
 
 def notes_matching(principal: Principal, term: str) -> Select[tuple[Note]]:
@@ -342,13 +422,22 @@ def notes_matching(principal: Principal, term: str) -> Select[tuple[Note]]:
     list is ``updated_at DESC, id DESC`` and pandan's is ``updated_at, id`` ascending, so copying
     its *direction* rather than its *consistency* would leave this repository with two houses.
     Newest first, at every level, in both orders.
+
+    **Operators (KAY-205)** are read by ``app/search_query.py`` and become further ``WHERE`` clauses
+    on this same scoped statement (``path:``/``title:``, ``ILIKE`` with the wildcards escaped); the
+    text left over is the ``websearch_to_tsquery`` above. The order is unchanged.
     """
-    tsquery = func.websearch_to_tsquery(SEARCH_CONFIG, term)
-    return (
-        notes_visible_to(principal)
-        .where(Note.search_vector.bool_op("@@")(tsquery))
-        .order_by(_rank(tsquery).desc(), Note.id.desc())
-    )
+    parsed = parse_search(term)
+    statement = notes_visible_to(principal)
+    rank = cast(literal(0.0), REAL)
+    if parsed.text:
+        tsquery = func.websearch_to_tsquery(SEARCH_CONFIG, parsed.text)
+        statement = statement.where(Note.search_vector.bool_op("@@")(tsquery))
+        rank = _rank(tsquery)
+    for filt in parsed.filters:
+        column = Note.path if filt.field == "path" else Note.title
+        statement = statement.where(_contains(column, filt))
+    return statement.order_by(rank.desc(), Note.id.desc())
 
 
 def notes_titled(source: Note, titles: Iterable[str]) -> Select[tuple[str, int]]:
@@ -428,6 +517,25 @@ def notes_linking_to(principal: Principal, note_id: int) -> Select[tuple[Note]]:
         notes_visible_to(principal)
         .join(NoteLink, NoteLink.source_note_id == Note.id)
         .where(NoteLink.target_kind == TARGET_KIND_NOTE, NoteLink.resolved_id == note_id)
+        .order_by(Note.updated_at.desc(), Note.id.desc())
+    )
+
+
+def notes_mentioning(principal: Principal, target_ref: str) -> Select[tuple[Note]]:
+    """The notes the caller may read whose body cites card or epic ``target_ref`` (KAY-217).
+
+    ``target_ref`` is the canonical ``KAN-12`` / ``EPIC-3`` a save stored, matched on
+    ``target_ref`` itself because a card edge carries no ``resolved_id`` (its title is per-caller
+    and never persisted, ``app/api/links.py``), and filtered to the pandan kinds so a note titled
+    ``KAN-12``-alike can never match. Composed onto ``notes_visible_to`` for the reason
+    ``notes_linking_to`` gives: ``note_link`` has no owner column. No pandan call is possible here,
+    so this answers with pandan stopped (ADR 0003). Order is the list order, ``updated_at DESC,
+    id DESC``.
+    """
+    return (
+        notes_visible_to(principal)
+        .join(NoteLink, NoteLink.source_note_id == Note.id)
+        .where(NoteLink.target_kind != TARGET_KIND_NOTE, NoteLink.target_ref == target_ref)
         .order_by(Note.updated_at.desc(), Note.id.desc())
     )
 

@@ -86,14 +86,17 @@ from kaya_cli.parsing import (
     BODY_FLAG,
     CHECK_FLAG,
     CURSOR_FLAG,
+    EMAIL_FLAG,
     LIMIT_FLAG,
     NO_TEXT_LIMIT,
     OUT_FLAG,
     PATH_FLAG,
     PRECONDITION_FLAG,
     QUERY_FLAG,
+    SECTION_FLAG,
     TITLE_FLAG,
     TOKEN_FLAG,
+    USER_ID_FLAG,
     WORKSPACE_FLAG,
     ParserExit,
     StructuredParser,
@@ -126,7 +129,10 @@ EPILOGUE = (
     "`context uninstall`, `context status`, `context print [--hook]`. `note list --q TERM`\n"
     "searches title and body; `--fields a,b,c` selects columns on a list, and prose is cut to\n"
     "KAYA_MAX_TEXT_CHARS (default 500) unless `--full`. A note is addressed as NOTE-12, note-12\n"
-    "or 12, never by its path. See docs/SLICES.md and docs/roadmap/BREADBOARD.md."
+    "or 12, never by its path. Workspaces (ADR 0017): `workspaces`,\n"
+    "`workspace-get|create|delete`, `members <id>`, `member-add|member-role|member-remove`,\n"
+    "`member-leave <id>`, `whoami`; `note move REF --workspace ID|--personal` moves a note.\n"
+    "See docs/SLICES.md and docs/roadmap/BREADBOARD.md."
 )
 
 NOTE_HELP = "create, read, change and delete the notes you own"
@@ -247,7 +253,9 @@ def build_parser() -> StructuredParser:
     _add_context_verbs(context_group.add_subparsers(dest="subcommand", required=True), flags)
 
     _add_link_verbs(commands, flags)
+    _add_attachment_verbs(commands, flags)
     _add_corpus_export_import_verbs(commands, flags)
+    _add_workspace_verbs(commands, flags)
 
     return parser
 
@@ -278,6 +286,7 @@ def _add_note_verbs(note_commands, flags: argparse.ArgumentParser) -> None:
         metavar="TERM",
         help=(
             "search title and body, ranked by relevance (KAN-558); omit to list every note. "
+            'Operators: path:x, title:x (and -path:x), "exact phrase", -word. '
             "A present but blank term is refused (400)"
         ),
     )
@@ -295,6 +304,8 @@ def _add_note_verbs(note_commands, flags: argparse.ArgumentParser) -> None:
         help="continue after the `next_cursor` a previous page printed; pass the same --q",
     )
 
+    _add_container_filter(listing)
+
     get = note_commands.add_parser(
         verbs.GET,
         parents=[flags],
@@ -302,6 +313,23 @@ def _add_note_verbs(note_commands, flags: argparse.ArgumentParser) -> None:
         description="Read one note. The identifier is passed to the API untouched (ADR 0008).",
     )
     get.add_argument("ref", help=REF_HELP)
+    get.add_argument(
+        SECTION_FLAG,
+        default=None,
+        metavar="HEADING",
+        help="only this heading's section (see `note outline`); unknown heading is exit 2",
+    )
+
+    outline = note_commands.add_parser(
+        verbs.OUTLINE,
+        parents=[flags],
+        help="a note's heading map: line, level and text of each heading",
+        description=(
+            "List a note's headings (KAY-220), so you can read one section with "
+            "`note get --section` instead of the whole page. Read-only."
+        ),
+    )
+    outline.add_argument("ref", help=REF_HELP)
 
     create = note_commands.add_parser(
         verbs.CREATE,
@@ -335,6 +363,15 @@ def _add_note_verbs(note_commands, flags: argparse.ArgumentParser) -> None:
     _add_body_flags(edit)
     edit.add_argument(PATH_FLAG, default=None, help="a new path; the same write as `note move`")
     edit.add_argument(
+        SECTION_FLAG,
+        default=None,
+        metavar="HEADING",
+        help=(
+            "replace only this heading's section with --body (the heading stays); the note is "
+            "read first and the write is guarded by what was read (KAY-220)"
+        ),
+    )
+    edit.add_argument(
         PRECONDITION_FLAG,
         default=None,
         metavar="TIMESTAMP",
@@ -344,14 +381,50 @@ def _add_note_verbs(note_commands, flags: argparse.ArgumentParser) -> None:
         ),
     )
 
+    append = note_commands.add_parser(
+        verbs.APPEND,
+        parents=[flags],
+        help="append text to a note, or to the end of one section",
+        description=(
+            "Add --body or --body-file text at the end of the note, or of --section's section "
+            "(KAY-220). The note is read first and the write is guarded by what was read, so a "
+            "concurrent edit is a 409 rather than a lost update."
+        ),
+    )
+    append.add_argument("ref", help=REF_HELP)
+    _add_body_flags(append)
+    append.add_argument(
+        SECTION_FLAG, default=None, metavar="HEADING", help="append under this heading"
+    )
+    append.add_argument(
+        PRECONDITION_FLAG,
+        default=None,
+        metavar="TIMESTAMP",
+        help="the updated_at you read (ADR 0009); defaults to the one the append itself read",
+    )
+
     move = note_commands.add_parser(
         verbs.MOVE,
         parents=[flags],
-        help="file a note at a new path",
-        description="Move a note. One column, no link rewriting, no separate endpoint (ADR 0008).",
+        help="file a note at a new path, or move it to another workspace",
+        description=(
+            "Move a note. A path is one column, no link rewriting, no separate endpoint (ADR "
+            "0008). --workspace ID or --personal moves it to another container (ADR 0017): "
+            "owner on the source, editor or owner on the destination, links re-resolved there, "
+            "ref and path kept. Nothing prompts; the flag is the confirmation."
+        ),
     )
     move.add_argument("ref", help=REF_HELP)
-    move.add_argument("path", help="where to file it, e.g. archive/2026/groceries.md")
+    move.add_argument(
+        "path", nargs="?", default=None, help="where to file it, e.g. archive/2026/groceries.md"
+    )
+    container = move.add_mutually_exclusive_group()
+    container.add_argument(
+        WORKSPACE_FLAG, type=int, default=None, metavar="ID", help="move it into this workspace"
+    )
+    container.add_argument(
+        "--personal", action="store_true", help="move it back to your personal space"
+    )
 
     format_ = note_commands.add_parser(
         verbs.FORMAT,
@@ -407,6 +480,25 @@ def _add_note_verbs(note_commands, flags: argparse.ArgumentParser) -> None:
     diff.add_argument("from_version", nargs="?", type=int, default=None, metavar="FROM")
     diff.add_argument("to_version", nargs="?", type=int, default=None, metavar="TO")
 
+    restore_version = note_commands.add_parser(
+        verbs.RESTORE_VERSION,
+        parents=[flags],
+        help="put an earlier version's body back, saved as a new version",
+        description=(
+            "Restore the body of VERSION (the ordinals `note history` prints). History is "
+            "append-only: the restore is a new version, so it can itself be undone. Title and "
+            "path are not versioned and stay as they are (KAY-221)."
+        ),
+    )
+    restore_version.add_argument("ref", help=REF_HELP)
+    restore_version.add_argument("number", type=int, metavar="VERSION")
+    restore_version.add_argument(
+        PRECONDITION_FLAG,
+        default=None,
+        metavar="TIMESTAMP",
+        help="the updated_at you read; refused with a 409 if the note has changed (ADR 0009)",
+    )
+
     delete = note_commands.add_parser(
         verbs.DELETE,
         parents=[flags],
@@ -427,6 +519,7 @@ def _add_note_verbs(note_commands, flags: argparse.ArgumentParser) -> None:
     )
     trash.add_argument(LIMIT_FLAG, type=context.positive_limit, default=None, metavar="N")
     trash.add_argument(CURSOR_FLAG, default=None, metavar="CURSOR")
+    _add_container_filter(trash)
 
     restore = note_commands.add_parser(
         verbs.RESTORE,
@@ -446,6 +539,19 @@ def _add_note_verbs(note_commands, flags: argparse.ArgumentParser) -> None:
         ),
     )
     purge.add_argument("ref", help=REF_HELP)
+
+    tree = note_commands.add_parser(
+        verbs.TREE,
+        parents=[flags],
+        help="list one level of the folder tree: subfolders with counts, then notes",
+        description=(
+            "One level of the folder tree under PATH (the root when omitted): each subfolder "
+            "with the number of notes beneath it, then the notes filed directly in PATH. A "
+            "folder is only a view of note paths (ADR 0008). Read-only."
+        ),
+    )
+    tree.add_argument("path", nargs="?", default=None, help="the folder to open, e.g. projects/x")
+    _add_container_filter(tree)
 
     export = note_commands.add_parser(
         verbs.EXPORT,
@@ -523,6 +629,188 @@ def _add_link_verbs(commands, flags: argparse.ArgumentParser) -> None:
         ),
     )
     backlinks.add_argument("ref", help=REF_HELP)
+
+    mentions = commands.add_parser(
+        verbs.MENTIONS,
+        parents=[flags],
+        help="list the notes that cite a Pandan card or epic",
+        description=(
+            "List the notes whose body contains [[KAN-12]] or [[EPIC-3]], among notes you can "
+            "read. Answered from kaya's own database, so it works with pandan down."
+        ),
+    )
+    mentions.add_argument("target", help="a card or epic reference, e.g. KAN-12 or EPIC-3")
+
+
+def _add_attachment_verbs(commands, flags: argparse.ArgumentParser) -> None:
+    """`attach`, `attachments`, `attachment-get`, `attachment-delete` (KAY-229).
+
+    Four top-level single words rather than an `attach` group: a group's `list`/`get`/`delete`
+    would repeat the three words `note` already owns, which `mcp/tests/test_cli_parity.py` refuses
+    (it keys the subparsers on the bare word). Same reasoning as `export-all` and `workspace-get`.
+    """
+    attach = commands.add_parser(
+        verbs.ATTACH,
+        parents=[flags],
+        help="upload a file to a note and print the markdown to reference it",
+        description=(
+            "Upload FILE as an attachment of a note. The note's body is not changed: the "
+            "`markdown` column is the reference to put in it (an image for a picture, a link "
+            "otherwise), for example with `kaya note append`. Needs write access to the note."
+        ),
+    )
+    attach.add_argument("ref", help=REF_HELP)
+    attach.add_argument("file", help="the file to upload")
+
+    listing = commands.add_parser(
+        verbs.ATTACHMENTS,
+        parents=[flags],
+        help="list a note's attachments",
+        description="List a note's attachments, oldest first.",
+    )
+    listing.add_argument("ref", help=REF_HELP)
+
+    get = commands.add_parser(
+        verbs.ATTACHMENT_GET,
+        parents=[flags],
+        help="download one attachment to a file",
+        description="Download an attachment by the id `attachments` lists.",
+    )
+    get.add_argument("ref", help=REF_HELP)
+    get.add_argument("attachment_id", type=int, help="the attachment's id")
+    get.add_argument(
+        OUT_FLAG,
+        default=None,
+        metavar="PATH",
+        help="where to write it (default: the file's own name in the current directory)",
+    )
+
+    delete = commands.add_parser(
+        verbs.ATTACHMENT_DELETE,
+        parents=[flags],
+        help="delete one attachment",
+        description=(
+            "Delete an attachment's file. Links to it in the note body are left as they are. "
+            "Needs write access to the note; there is no confirmation prompt."
+        ),
+    )
+    delete.add_argument("ref", help=REF_HELP)
+    delete.add_argument("attachment_id", type=int, help="the attachment's id")
+
+
+ROLE_CHOICES = ("viewer", "editor", "owner")
+"""ADR 0017's three roles, for `--help` and an early usage error. The API owns the rule
+(`VALID_ROLES`); this is only the spelling argparse needs to list them."""
+
+
+def _add_container_filter(parser: argparse.ArgumentParser) -> None:
+    """``--workspace ID`` | ``--personal`` on a list read (KAY-175): one container instead of every
+    note you can read. Neither flag is today's behaviour."""
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument(
+        WORKSPACE_FLAG, type=int, default=None, metavar="ID", help="only this workspace's notes"
+    )
+    group.add_argument(
+        "--personal", action="store_true", help="only your personal notes (no workspace)"
+    )
+
+
+WORKSPACE_ID_HELP = "the workspace's numeric id (it has no ref); see `workspaces`"
+USER_ID_HELP = "the member's account id (a uuid), as `members` prints it"
+
+
+def _add_workspace_verbs(commands, flags: argparse.ArgumentParser) -> None:
+    """KAY-175's workspace and member verbs: flat top-level words, see `verbs.WORKSPACES`."""
+    commands.add_parser(
+        verbs.WORKSPACES,
+        parents=[flags],
+        help="list the workspaces you belong to, with your role in each",
+        description="List your workspaces (ADR 0017). `role` is yours: viewer, editor or owner.",
+    )
+
+    get = commands.add_parser(
+        verbs.WORKSPACE_GET,
+        parents=[flags],
+        help="show one workspace",
+        description="Show one workspace you belong to. A workspace you are not in is a 404.",
+    )
+    get.add_argument("workspace_id", type=int, metavar="ID", help=WORKSPACE_ID_HELP)
+
+    create = commands.add_parser(
+        verbs.WORKSPACE_CREATE,
+        parents=[flags],
+        help="create a workspace; you become its owner",
+        description="Create a workspace. You are its first owner.",
+    )
+    create.add_argument("name", help="the workspace's name")
+
+    delete = commands.add_parser(
+        verbs.WORKSPACE_DELETE,
+        parents=[flags],
+        help="delete an empty workspace (owner only)",
+        description="Delete a workspace. A 409 if it still holds notes; move or delete them first.",
+    )
+    delete.add_argument("workspace_id", type=int, metavar="ID", help=WORKSPACE_ID_HELP)
+
+    members = commands.add_parser(
+        verbs.MEMBERS,
+        parents=[flags],
+        help="list a workspace's members and their roles",
+        description="List the members of a workspace you belong to.",
+    )
+    members.add_argument("workspace_id", type=int, metavar="ID", help=WORKSPACE_ID_HELP)
+
+    add = commands.add_parser(
+        verbs.MEMBER_ADD,
+        parents=[flags],
+        help="add a member by email or account id (owner only)",
+        description="Add an existing kaya account to a workspace. Give --email or --user-id.",
+    )
+    add.add_argument("workspace_id", type=int, metavar="ID", help=WORKSPACE_ID_HELP)
+    add.add_argument("role", choices=ROLE_CHOICES, help="their role")
+    who = add.add_mutually_exclusive_group(required=True)
+    who.add_argument(EMAIL_FLAG, default=None, help="the account's email")
+    who.add_argument(USER_ID_FLAG, default=None, help=USER_ID_HELP)
+
+    role = commands.add_parser(
+        verbs.MEMBER_ROLE,
+        parents=[flags],
+        help="change a member's role (owner only)",
+        description="Change a member's role. A 409 if it would leave the workspace with no owner.",
+    )
+    role.add_argument("workspace_id", type=int, metavar="ID", help=WORKSPACE_ID_HELP)
+    role.add_argument("user_id", metavar="USER", help=USER_ID_HELP)
+    role.add_argument("role", choices=ROLE_CHOICES, help="their new role")
+
+    remove = commands.add_parser(
+        verbs.MEMBER_REMOVE,
+        parents=[flags],
+        help="remove a member; removing yourself is how you leave",
+        description=(
+            "Remove a member (owner only), or yourself with your own account id to leave. A 409 "
+            "if it would leave the workspace with no owner."
+        ),
+    )
+    remove.add_argument("workspace_id", type=int, metavar="ID", help=WORKSPACE_ID_HELP)
+    remove.add_argument("user_id", metavar="USER", help=USER_ID_HELP)
+
+    leave = commands.add_parser(
+        verbs.MEMBER_LEAVE,
+        parents=[flags],
+        help="leave a workspace",
+        description=(
+            "Remove your own membership: `whoami`, then `member-remove` on your id. A 409 if you "
+            "are the last owner; promote someone else first."
+        ),
+    )
+    leave.add_argument("workspace_id", type=int, metavar="ID", help=WORKSPACE_ID_HELP)
+
+    commands.add_parser(
+        verbs.WHOAMI,
+        parents=[flags],
+        help="show your account id and email",
+        description="Show the account behind the credential.",
+    )
 
 
 def _add_corpus_export_import_verbs(commands, flags: argparse.ArgumentParser) -> None:
@@ -667,6 +955,27 @@ def _add_auth_verbs(auth_commands, flags: argparse.ArgumentParser) -> None:
         choices=("read", "write", "write-no-delete"),
         default="write",
         help="access to request: write (default), write-no-delete (no deletes) or read",
+    )
+    login.add_argument(
+        "--workspace",
+        dest="workspace_ids",
+        type=int,
+        action="append",
+        metavar="ID",
+        help=(
+            "limit the token to this workspace (ADR 0020); repeat for several. The consent screen "
+            "pre-selects them and you may narrow further. A token can only lose access this way"
+        ),
+    )
+    login.add_argument(
+        "--personal-only",
+        action="store_true",
+        help="limit the token to your personal notes: no workspace at all",
+    )
+    login.add_argument(
+        "--no-personal",
+        action="store_true",
+        help="keep your personal notes out of the token's reach (needs --workspace)",
     )
 
     auth_commands.add_parser(

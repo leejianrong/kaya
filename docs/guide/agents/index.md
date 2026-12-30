@@ -97,6 +97,12 @@ they already had. There are three ways one gets minted:
   Access selector. The list shows each token's preset as a chip, and it is also where you revoke
   any of them.
 
+A token can also be limited to some of your workspaces, with or without your personal notes. The
+sign-in screen for `kaya auth login` and for a hosted MCP client has a picker, `kaya auth login
+--workspace ID` (repeatable), `--personal-only` and `--no-personal` pre-select it, and the Tokens page
+shows each token's reach. A limit only removes access: a token never reaches more than your account
+does ([ADR 0020](https://github.com/leejianrong/kaya/blob/main/docs/adr/0020-token-workspace-allow-list.md)).
+
 A token from `kaya auth login` or from a hosted MCP client lasts one hour and comes with a refresh
 token that is good for 30 days and works once: each refresh returns a new pair
 ([ADR 0016](https://github.com/leejianrong/kaya/blob/main/docs/adr/0016-short-lived-tokens-and-refresh-rotation.md)).

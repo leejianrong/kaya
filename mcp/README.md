@@ -71,15 +71,26 @@ marked ¹ for why that is not a shortcut:
 | MCP tool | `KayaClient` method | CLI equivalent |
 |---|---|---|
 | `list_notes` | `list_notes()` | `kaya note list` |
-| `get_note` | `get_note(ref)` | `kaya note get <ref>` |
+| `get_note` | `get_note(ref, section=)` | `kaya note get <ref> [--section H]` (KAY-220) |
+| `note_outline` | `note_outline(ref)` | `kaya note outline <ref>` (KAY-220; heading map) |
 | `create_note` | `create_note(...)` | `kaya note create <title>` |
-| `edit_note` | `update_note(...)` | `kaya note edit <ref>`² |
+| `edit_note` | `update_note(...)`; `edit_section(...)` and `append_to_note(...)` with `section` / `append` | `kaya note edit <ref>`², `note edit --section`, `note append` (KAY-220) |
 | `search_notes` | `list_notes(q)` | `kaya note list --q <term>`¹ |
 | `get_backlinks` | `backlinks(ref)` | `kaya backlinks <ref>` |
+| `list_workspaces` | `list_workspaces()` | `kaya workspaces` (ADR 0019; membership changes are never MCP) |
+| `list_tree` | `note_tree(path)` | `kaya note tree [path]` (KAY-219; one level, grouped in the client) |
+| `move_note` | `move_note(ref, path)` | `kaya note move <ref> <path>` (path only; no `dry_run`, nothing is rewritten, ADR 0008) |
+| `delete_note` | `delete_note(ref)` | `kaya note delete <ref>` (trash only; `note purge` is never a tool) |
+| `restore_note` | `restore_note(ref)` | `kaya note restore <ref>` |
+| `list_versions` | `history(ref)` | `kaya note history <ref>` (KAY-221; no bodies unless `fields` asks) |
+| `diff_version` | `diff_versions(ref, from, to)` | `kaya note diff <ref> [from] [to]` (computed client-side) |
+| `restore_version` | `restore_version(ref, version)` | `kaya note restore-version <ref> <version>` (saved as a new version) |
 
 ² `edit_note(format=True)` is `kaya note format <ref>` (KAN-1816): the same `PATCH` with the server's
 formatter on, never implicit. `tests/test_cli_parity.py` pins that the argument exists and the verb
-does. The format operation folds into ADR 0015's operation list when that lands (see its amendment).
+does. ADR 0019's operation list landed as two arguments rather than a list (its KAY-220 amendment):
+`section` + `body` replaces one section, `append` adds text to the note or to `section`; the format
+boolean stays beside them.
 
 ¹ The only row where the tool name and the CLI word differ, and the only one where two tools share a
 client method: there is no separate search call, because `GET /api/v1/notes?q=` answers with the same
@@ -103,11 +114,12 @@ What is still *not* automated is the truth of this file's prose, only its unique
 that (names to verbs) and no more, which is why ADR 0006 §4's first rule — state it here and link,
 never restate — is doing as much work as the tests are.
 
-## The six tools, honestly
+## The tools, honestly
 
 ADR 0006 froze `list_notes`, `get_note`, `create_note`, `edit_note`, `search_notes`, `get_backlinks`
 before any of them existed, so they'd be written against a list rather than the list being
-reverse-engineered from whatever got built. All six are real today:
+reverse-engineered from whatever got built. All six are real today, and `list_workspaces` (ADR 0019,
+KAY-223) is a read-only seventh, followed by `list_tree`, `move_note`, `delete_note` and `restore_note` (KAY-219):
 
 - `list_notes`, `get_note`, `create_note`, `edit_note`, `search_notes` each open a `KayaClient`
   session, make the one call `kaya-cli`'s equivalent verb makes, and return through `render()` — so

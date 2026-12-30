@@ -105,7 +105,7 @@ beforeEach(() => {
   globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     const method = init?.method ?? 'GET'
-    if (url === '/api/v1/notes' && method === 'GET') {
+    if (url === '/api/v1/notes?workspace_id=personal' && method === 'GET') {
       return json(200, { notes: [NOTE] })
     }
     if (url === '/api/v1/notes' && method === 'POST') {

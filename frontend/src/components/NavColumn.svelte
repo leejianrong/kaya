@@ -1,7 +1,7 @@
 <!--
   The persistent left rail switching between kaya's own top-level sections: Notes, Graph, Settings. KAN-1818: one element, three
-  presentations by window class, all through the same `data-testid`s — a bottom navigation bar on
-  compact (<600px), a slim rail on medium, the labelled column on expanded. Tokens and the pandan link
+  presentations by window class, all through the same `data-testid`s — a slim rail on medium, the
+  labelled column on expanded. Compact has no bar (KAY-209): its destinations are the drawer's footer. Tokens and the pandan link
   live under Settings now, no longer here.
 
   Distinct from `Sidebar.svelte`, which lists individual *notes* — this is one level up, the thing
@@ -150,32 +150,6 @@
 
     .nav-item.active:hover {
       background: var(--nav-indicator);
-    }
-  }
-
-  /* Compact: an M3-style bottom navigation bar. 56px destinations, the active one marked by a pill
-     behind its icon. */
-  @media (max-width: 599.98px) {
-    .nav-column {
-      flex-direction: row;
-      gap: 0;
-      padding: 0 0 env(safe-area-inset-bottom);
-      border-top: 1px solid var(--nav-border);
-      border-right: 0;
-    }
-
-    .nav-item {
-      flex: 1;
-      justify-content: center;
-      min-height: 3.5rem;
-      padding: 0.35rem 0.25rem;
-      border-radius: 0;
-      font-size: var(--type-body-small-size);
-      font-weight: 500;
-    }
-
-    .nav-item.active {
-      font-weight: 650;
     }
   }
 </style>

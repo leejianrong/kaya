@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * KAN-1818: the compact (<600px) shell. jsdom has no layout, so this asserts which regions the shell
- * *renders* (the list and the note are separate screens, the back link, the Links sheet);
+ * *renders* (the list is a drawer over the note, the phone bar, the Links sheet);
  * `e2e/mobile.spec.ts` proves the widths in a real browser.
  */
 
@@ -23,6 +23,9 @@ const NOTE = {
   workspace_id: null,
 }
 
+/** jsdom has no `inert` reflection; Svelte assigns the property, so read the property. */
+const inert = (el: Element): boolean => (el as HTMLElement & { inert?: boolean }).inert === true
+
 let host: HTMLDivElement
 let instance: unknown
 const realFetch = globalThis.fetch
@@ -37,8 +40,9 @@ function json(status: number, body: unknown): Response {
 
 function stubMatchMedia(width: number): void {
   vi.stubGlobal('matchMedia', (query: string) => {
-    const min = Number(/min-width: (\d+)px/.exec(query)![1])
-    return { matches: width >= min, addEventListener() {}, removeEventListener() {} }
+    // Any other query (pointer, reduced motion) is asked by a component that mounted late: no match.
+    const min = /min-width: (\d+)px/.exec(query)?.[1]
+    return { matches: min !== undefined && width >= Number(min), addEventListener() {}, removeEventListener() {} }
   })
 }
 
@@ -83,34 +87,83 @@ afterEach(() => {
 })
 
 describe('the compact shell', () => {
-  it('shows the note list alone on /, with search, New note and the nav bar', async () => {
+  it('opens on /: the explorer drawer is up over an empty note screen, with no navigation bar (KAY-209)', async () => {
     await open('/', 390)
 
-    expect(host.querySelector('.sidebar')).not.toBeNull()
-    expect(host.querySelector('main')).toBeNull()
+    const drawer = host.querySelector<HTMLElement>('[data-testid="list-panel"]')!
+    expect(drawer.classList.contains('open')).toBe(true)
+    expect(drawer.getAttribute('role')).toBe('dialog')
+    expect(inert(drawer)).toBe(false)
+    expect(inert(host.querySelector('main')!)).toBe(true)
     expect(host.querySelector('[data-testid="new-note-button"]')).not.toBeNull()
     expect(host.querySelector('[data-testid="search-input"]')).not.toBeNull()
-    expect(host.querySelector('.tagline')).not.toBeNull() // hidden by CSS, not removed
-    const labels = [...host.querySelectorAll('[data-testid="nav-column"] a')].map((a) =>
-      a.textContent?.trim(),
-    )
-    expect(labels).toEqual(['Notes', 'Graph', 'Settings'])
+    expect(host.querySelector('.nav-column')).toBeNull()
+    // Every destination the bottom bar carried is in the drawer's foot.
+    expect(
+      [...host.querySelectorAll('[data-testid="nav-column"] [data-testid^="nav-item-"]')].map((el) =>
+        el.getAttribute('data-testid'),
+      ),
+    ).toEqual(['nav-item-notes', 'nav-item-search', 'nav-item-graph', 'nav-item-settings'])
   })
 
-  it('shows the note alone, with a back link to the list, when a note is open', async () => {
+  it('a note opens with the drawer closed and inert; the round button brings it back', async () => {
     await open('/notes/NOTE-6', 390)
 
-    expect(host.querySelector('.sidebar')).toBeNull()
+    const drawer = host.querySelector<HTMLElement>('[data-testid="list-panel"]')!
+    expect(drawer.classList.contains('open')).toBe(false)
+    expect(inert(drawer)).toBe(true)
     expect(host.querySelector('main .split')).not.toBeNull()
-    const back = host.querySelector<HTMLAnchorElement>('[data-testid="back-to-list"]')!
-    expect(back.getAttribute('href')).toBe('/')
-    // Real navigation: following it changes the URL, so the browser's back button agrees.
-    back.click()
+    expect(host.querySelector('[data-testid="back-to-list"]')).toBeNull()
+
+    const toggle = host.querySelector<HTMLButtonElement>('[data-testid="open-drawer"]')!
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    toggle.click()
+    flushSync()
+    expect(drawer.classList.contains('open')).toBe(true)
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(inert(host.querySelector('[data-testid="phone-bar"]')!)).toBe(true)
+
+    // Escape and the scrim close it; focus returns to the button.
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    flushSync()
+    expect(drawer.classList.contains('open')).toBe(false)
+    expect(host.querySelector('[data-testid="drawer-scrim"]')).toBeNull()
+    await vi.waitFor(() => expect(document.activeElement).toBe(toggle))
+    toggle.click()
+    flushSync()
+    host.querySelector<HTMLElement>('[data-testid="drawer-scrim"]')!.click()
+    flushSync()
+    expect(drawer.classList.contains('open')).toBe(false)
+  })
+
+  it('the switcher swaps Files for Search in place, and a link closes the drawer', async () => {
+    await open('/notes/NOTE-6', 390)
+    host.querySelector<HTMLButtonElement>('[data-testid="open-drawer"]')!.click()
+    flushSync()
+
+    expect(host.querySelector('.sidebar')).not.toBeNull()
+    const search = host.querySelector<HTMLButtonElement>('[data-testid="nav-item-search"]')!
+    search.click()
+    flushSync()
+    expect(search.getAttribute('aria-pressed')).toBe('true')
+    expect(host.querySelector('.sidebar')).toBeNull()
+
+    host.querySelector<HTMLAnchorElement>('[data-testid="nav-item-graph"]')!.click()
     await vi.waitFor(() => {
       flushSync()
-      expect(window.location.pathname).toBe('/')
-      expect(host.querySelector('.sidebar')).not.toBeNull()
+      expect(window.location.pathname).toBe('/graph')
+      expect(
+        host.querySelector('[data-testid="list-panel"]')!.classList.contains('open'),
+      ).toBe(false)
     })
+  })
+
+  it('the Read | Edit switch is in the phone bar, not above the note', async () => {
+    await open('/notes/NOTE-6', 390)
+
+    const bar = host.querySelector('[data-testid="phone-bar"]')!
+    expect(bar.querySelector('[data-testid="mode-switch"]')).not.toBeNull()
+    expect(host.querySelector('.mode-bar')).toBeNull()
   })
 
   it('keeps backlinks and history out of sight until the Links button opens the sheet (KAN-1827)', async () => {
@@ -171,6 +224,11 @@ describe('the compact shell', () => {
     expect(history.getAttribute('tabindex')).toBe('-1')
 
     backlinks.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+    flushSync()
+    // KAY-206 put Graph between the two.
+    const graph = host.querySelector<HTMLElement>('[data-testid="rail-tab-graph"]')!
+    expect(graph.getAttribute('aria-selected')).toBe('true')
+    graph.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
     flushSync()
     expect(history.getAttribute('aria-selected')).toBe('true')
     expect(document.activeElement).toBe(history)
@@ -243,5 +301,25 @@ describe('the compact shell', () => {
     expect(
       host.querySelector('[data-testid="toggle-details"]')!.getAttribute('aria-expanded'),
     ).toBe('true')
+  })
+
+  it('at 1024px, opening the pane hides Split and shows Edit, and closing it brings Split back (KAY-179)', async () => {
+    vi.stubGlobal('innerWidth', 1024)
+    localStorage.setItem('kaya.noteMode.expanded', 'split')
+    await open('/notes/NOTE-6', 1024)
+
+    expect(host.querySelector('.split')!.getAttribute('data-mode')).toBe('split')
+    expect(host.querySelector('[data-testid="mode-split"]')).not.toBeNull()
+
+    host.querySelector<HTMLButtonElement>('[data-testid="toggle-details"]')!.click()
+    flushSync()
+    expect(host.querySelector('.split')!.getAttribute('data-mode')).toBe('edit')
+    expect(host.querySelector('[data-testid="mode-split"]')).toBeNull()
+    // Hidden, not forgotten: the remembered choice is untouched.
+    expect(localStorage.getItem('kaya.noteMode.expanded')).toBe('split')
+
+    host.querySelector<HTMLButtonElement>('[data-testid="toggle-details"]')!.click()
+    flushSync()
+    expect(host.querySelector('.split')!.getAttribute('data-mode')).toBe('split')
   })
 })

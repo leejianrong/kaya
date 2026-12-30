@@ -20,6 +20,7 @@ import type {
   TrashList,
   TrashedNote,
 } from './types'
+import { containerParam, type Container } from './workspaces'
 
 type Options = Pick<RequestOptions, 'signal' | 'fetchImpl'>
 
@@ -55,17 +56,23 @@ const PAGE_SIZE = 200
  * **Paged since KAY-140.** The API returns one page and a `next_cursor`; the sidebar and the search
  * list need every note, so this follows the cursor to the end (continuation pages are `PAGE_SIZE`).
  * Pass `firstPageOnly` for just the first, best-ranked page (the wikilink autocomplete does).
+ * `workspace` narrows it to one container on the server: `null` is the personal space.
  */
 export async function listNotes(
-  options: Options & { q?: string; firstPageOnly?: boolean } = {},
+  options: Options & { q?: string; firstPageOnly?: boolean; workspace?: Container } = {},
 ): Promise<Note[]> {
-  const { q, firstPageOnly, ...rest } = options
+  const { q, firstPageOnly, workspace, ...rest } = options
   const notes: Note[] = []
   let cursor: string | null = null
   do {
     // The first request is the plain one this function always made (the server's page of 50); only
     // a continuation asks for the largest page, so a big corpus is a few requests.
     const parts = q === undefined ? [] : [`q=${encodeURIComponent(q)}`]
+    // KAY-175: one container (`workspace_id=personal|<id>`); omitted, the server returns every one
+    // the caller can read. A cursor is bound to its filter, so every page repeats it.
+    if (workspace !== undefined) {
+      parts.push(`workspace_id=${containerParam(workspace)}`)
+    }
     if (cursor !== null) {
       parts.push(`limit=${PAGE_SIZE}`, `cursor=${encodeURIComponent(cursor)}`)
     }
@@ -113,6 +120,14 @@ export function moveNote(ref: string, path: string, options: Options = {}): Prom
 }
 
 /**
+ * Move a note to another container (ADR 0017 amendment, KAY-175): `null` is the personal space.
+ * Sugar over {@link updateNote} carrying the explicit `workspace_id`; the ref and `path` stay.
+ */
+export function moveNoteToContainer(ref: string, to: Container, options: Options = {}): Promise<Note> {
+  return updateNote(ref, { workspace_id: to }, options)
+}
+
+/**
  * Move or rename a folder: `POST /api/v1/notes/move-folder` (KAN-2000, ADR 0008 amendment). The
  * server rewrites the leading path prefix `from` to `to` on every note of the caller's under it, in
  * one transaction, and answers how many it changed. A bad name is a `422 invalid_folder_move` whose
@@ -122,11 +137,13 @@ export async function moveFolder(
   from: string,
   to: string,
   options: Options = {},
+  workspaceId: number | null = null,
 ): Promise<{ moved: number }> {
   return apiRequest<{ moved: number }>('notes/move-folder', {
     ...options,
     method: 'POST',
-    body: { from, to },
+    // A folder belongs to a container (ADR 0017): omitted is the personal space.
+    body: workspaceId === null ? { from, to } : { from, to, workspace_id: workspaceId },
   })
 }
 
@@ -160,6 +177,16 @@ export async function moveFolder(
  */
 export async function listBacklinks(ref: string, options: Options = {}): Promise<Note[]> {
   const payload = await apiRequest<NoteList>(`${notePath(ref)}/backlinks`, options)
+  return payload.notes
+}
+
+/**
+ * The notes the caller may read that cite a Pandan card or epic, `GET /mentions/{target}`
+ * (KAY-217, ADR 0021). A note collection like {@link listBacklinks}, answered without pandan.
+ * `target` is one encoded path segment; the API decides what is a card ref.
+ */
+export async function listMentions(target: string, options: Options = {}): Promise<Note[]> {
+  const payload = await apiRequest<NoteList>(`mentions/${encodeURIComponent(target)}`, options)
   return payload.notes
 }
 
@@ -218,12 +245,19 @@ export function restoreVersion(
  * Every trashed note, newest-trashed first (KAY-139), following the cursor like `listNotes`.
  * The first request is the plain one; continuations ask for the largest page.
  */
-export async function listTrash(options: Options = {}): Promise<TrashedNote[]> {
+export async function listTrash(
+  options: Options & { workspace?: Container } = {},
+): Promise<TrashedNote[]> {
+  const { workspace, ...rest } = options
   const notes: TrashedNote[] = []
   let cursor: string | null = null
   do {
-    const query: string = cursor === null ? '' : `?limit=${PAGE_SIZE}&cursor=${encodeURIComponent(cursor)}`
-    const payload: TrashList = await apiRequest<TrashList>(`notes/trash${query}`, options)
+    const parts = workspace === undefined ? [] : [`workspace_id=${containerParam(workspace)}`]
+    if (cursor !== null) {
+      parts.push(`limit=${PAGE_SIZE}`, `cursor=${encodeURIComponent(cursor)}`)
+    }
+    const query: string = parts.length === 0 ? '' : `?${parts.join('&')}`
+    const payload: TrashList = await apiRequest<TrashList>(`notes/trash${query}`, rest)
     notes.push(...payload.notes)
     cursor = payload.next_cursor ?? null
   } while (cursor !== null)
