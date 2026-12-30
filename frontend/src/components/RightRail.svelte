@@ -151,6 +151,20 @@
     color: var(--primary);
   }
 
+  /* KAY-197: at desktop the strip is the sidebar's 40px top row (NOTE-62). */
+  @media (min-width: 840px) {
+    .tabs {
+      align-items: stretch;
+      height: var(--header-height);
+      padding: 0 var(--space-2);
+    }
+
+    .tabs button {
+      min-height: 0;
+      padding: 0 var(--space-3);
+    }
+  }
+
   .pane {
     flex: 1;
     min-height: 0;

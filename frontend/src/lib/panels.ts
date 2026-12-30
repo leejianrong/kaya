@@ -19,7 +19,7 @@ export interface WidthSpec {
   default: number;
 }
 
-export const LEFT_WIDTH: WidthSpec = { min: 200, max: 460, default: 272 };
+export const LEFT_WIDTH: WidthSpec = { min: 200, max: 460, default: 300 };
 export const RIGHT_WIDTH: WidthSpec = { min: 240, max: 480, default: 300 };
 
 /** Arrow-key step and the larger Shift+Arrow step, in CSS pixels. */
@@ -29,9 +29,12 @@ export const KEY_STEP_LARGE = 64;
 /** The narrowest the note may get because of a panel (the document must stay usable). */
 export const MIN_MAIN_WIDTH = 320;
 
-/** The nav column's width per class, in px (`3.75rem` and `7rem` in `App.svelte`'s grid). */
+/**
+ * The nav column's width per class, in px (`3.75rem` in `App.svelte`'s grid). Expanded has none
+ * since KAY-197: its sections live in the sidebar's top row and footer.
+ */
 export function navWidth(windowClass: WindowClass): number {
-  return windowClass === "expanded" ? 112 : windowClass === "medium" ? 60 : 0;
+  return windowClass === "medium" ? 60 : 0;
 }
 
 export function clampWidth(value: number, spec: WidthSpec): number {

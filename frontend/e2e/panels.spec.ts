@@ -29,9 +29,9 @@ test("expanded: drag, double-click reset, keyboard, collapse and reload persiste
     await page.goto(`/notes/${note.ref}`);
     const separator = page.getByTestId("resizer-left");
     await expect(separator).toBeVisible();
-    expect(await width(page, "#list-panel")).toBe(272);
+    expect(await width(page, "#list-panel")).toBe(300);
     await expect(separator).toHaveAttribute("role", "separator");
-    await expect(separator).toHaveAttribute("aria-valuenow", "272");
+    await expect(separator).toHaveAttribute("aria-valuenow", "300");
 
     // A real drag, with the pointer captured: the width follows and text selection is off.
     const box = (await separator.boundingBox())!;
@@ -43,8 +43,8 @@ test("expanded: drag, double-click reset, keyboard, collapse and reload persiste
       "none",
     );
     await page.mouse.up();
-    expect(await width(page, "#list-panel")).toBe(352);
-    await expect(separator).toHaveAttribute("aria-valuenow", "352");
+    expect(await width(page, "#list-panel")).toBe(380);
+    await expect(separator).toHaveAttribute("aria-valuenow", "380");
     expect(await page.evaluate(() => document.body.style.userSelect)).toBe("");
 
     // Limits: 200 to 460.
@@ -57,12 +57,12 @@ test("expanded: drag, double-click reset, keyboard, collapse and reload persiste
 
     // Double-click resets; the keyboard steps by 16, Shift by 64.
     await separator.dblclick();
-    expect(await width(page, "#list-panel")).toBe(272);
+    expect(await width(page, "#list-panel")).toBe(300);
     await separator.focus();
     await page.keyboard.press("ArrowRight");
-    expect(await width(page, "#list-panel")).toBe(288);
+    expect(await width(page, "#list-panel")).toBe(316);
     await page.keyboard.press("Shift+ArrowRight");
-    expect(await width(page, "#list-panel")).toBe(352);
+    expect(await width(page, "#list-panel")).toBe(380);
 
     // The links pane: same, from its left edge, against the pointer.
     await page.getByTestId("toggle-details").click();
@@ -76,7 +76,7 @@ test("expanded: drag, double-click reset, keyboard, collapse and reload persiste
     await page.reload();
     await expect(page.getByTestId("resizer-left")).toHaveAttribute(
       "aria-valuenow",
-      "352",
+      "380",
     );
     expect(await width(page, ".right-rail")).toBe(364);
 
@@ -84,10 +84,8 @@ test("expanded: drag, double-click reset, keyboard, collapse and reload persiste
     await page.getByTestId("toggle-list").click();
     await expect(page.locator("#list-panel")).toHaveJSProperty("inert", true);
     await expect.poll(() => width(page, "#list-panel")).toBe(0);
-    await expect(page.getByTestId("toggle-list")).toHaveAttribute(
-      "aria-expanded",
-      "false",
-    );
+    // KAY-197: the collapse button is inside the inert sidebar; the tab bar offers expand.
+    await expect(page.getByTestId("expand-list")).toBeVisible();
     await page.locator("body").click({ position: { x: 700, y: 5 } });
     for (let i = 0; i < 12; i++) {
       await page.keyboard.press("Tab");
@@ -98,15 +96,12 @@ test("expanded: drag, double-click reset, keyboard, collapse and reload persiste
       ).toBe(false);
     }
     await page.reload();
-    await expect(page.getByTestId("toggle-list")).toHaveAttribute(
-      "aria-expanded",
-      "false",
-    );
+    await expect(page.getByTestId("expand-list")).toBeVisible();
     expect(await width(page, "#list-panel")).toBe(0);
 
     // Ctrl+B brings it back at the width it had.
     await page.keyboard.press("Control+b");
-    await expect.poll(() => width(page, "#list-panel")).toBe(352);
+    await expect.poll(() => width(page, "#list-panel")).toBe(380);
     expect(
       await page.evaluate(
         () =>
