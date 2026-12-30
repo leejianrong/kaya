@@ -42,6 +42,7 @@ a retry over a 21.8 s cold introspection makes an outage take a multiple of the 
 """
 
 import mimetypes
+import re
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -314,6 +315,13 @@ ATTACHMENT_COLUMNS = ("id", "filename", "content_type", "size_bytes", "markdown"
 ATTACHMENT_SAVED_COLUMNS = ("id", "filename", "size_bytes", "file")
 ATTACHMENT_DELETED_COLUMNS = ("id", "deleted")
 ATTACHMENTS_SEGMENT = "/attachments"
+ATTACHMENTS_DIR = "_attachments"
+"""KAY-233: where `export_all` puts files, `<vault>/_attachments/<ref>/<id>-<filename>`. One folder
+per note ref, the id first so two files with one name never collide and import can map a file back
+to the `/attachments/<id>` reference in the body. The leading underscore keeps it out of the way in
+Obsidian, and `import_dir` never reads notes from it."""
+ATTACHMENTS_IMPORTED_KEY = "attachments_imported"
+ATTACHMENTS_FAILED_KEY = "attachments_failed"
 """KAY-229: a note's files, `/api/v1/notes/{ref}/attachments`. `markdown` is the reference to paste
 into a body (an image or a link), built by the API so there is one writer of that string."""
 
@@ -998,7 +1006,7 @@ class KayaClient:
 
     # ------------------------------------------------------------ attachments (KAY-229)
 
-    def attach_file(self, ref: str, source: str | Path) -> Payload:
+    def attach_file(self, ref: str, source: str | Path, *, name: str | None = None) -> Payload:
         """``POST /api/v1/notes/{ref}/attachments``: upload one file and report the markdown
         reference to put in the note (``kaya note edit --append`` does the putting; this never
         touches the body). The size cap, the type allowlist and the WRITE check are the API's."""
@@ -1007,11 +1015,11 @@ class KayaClient:
             data = path.read_bytes()
         except OSError as exc:
             raise UsageError(f"cannot read {path}: {exc.strerror}", arg="file") from exc
-        content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        content_type = mimetypes.guess_type(name or path.name)[0] or "application/octet-stream"
         record = self._request(
             "POST",
             self._attachments_path(ref),
-            files={"file": (path.name, data, content_type)},
+            files={"file": (name or path.name, data, content_type)},
         )
         return self._attachment(record)
 
@@ -1125,6 +1133,7 @@ class KayaClient:
             target = root.joinpath(*relative.parts)
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(compose_document(note), encoding="utf-8")
+            self._export_attachments(note, root)
             written.append(
                 {
                     "ref": note["ref"],
@@ -1139,6 +1148,23 @@ class KayaClient:
             records=written,
             columns=EXPORT_COLUMNS,
         )
+
+    def _export_attachments(self, note: dict[str, Any], root: Path) -> None:
+        """Write the files of a note whose body references any into ``_attachments/<ref>/``.
+
+        Only a body that mentions ``/attachments/`` costs the extra requests; a file nothing links
+        to is not exported. The body itself stays verbatim (R12), so its references still name the
+        API path, and `import_dir` maps them back through the ``<id>-`` file prefix."""
+        if f"{ATTACHMENTS_SEGMENT}/" not in (note.get("body") or ""):
+            return
+        for row in self.list_attachments(note["ref"]).records:
+            response = self._request(
+                "GET", f"{self._attachments_path(note['ref'])}/{int(row['id'])}", raw=True
+            )
+            name = _safe_filename(row.get("filename")) or "attachment"
+            target = root / ATTACHMENTS_DIR / note["ref"] / f"{int(row['id'])}-{name}"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(response.content)
 
     def claim_note(
         self,
@@ -1205,12 +1231,16 @@ class KayaClient:
             raise UsageError(f"{directory}: not a directory", arg=str(directory))
 
         created = []
-        candidates = (p for p in root.rglob("*.md") if p.is_file())
+        candidates = (
+            p
+            for p in root.rglob("*.md")
+            if p.is_file() and p.relative_to(root).parts[0] != ATTACHMENTS_DIR
+        )
         for file in sorted(candidates):
             text = _read_text(file, arg=str(file))
             fallback_path = file.relative_to(root).as_posix()
             payload = self._import_document(
-                text, fallback_title=file.stem, fallback_path=fallback_path
+                text, fallback_title=file.stem, fallback_path=fallback_path, vault=root
             )
             created.append(dict(payload.record))
 
@@ -1222,7 +1252,9 @@ class KayaClient:
             prose_fields=NOTE_PROSE_FIELDS,
         )
 
-    def _import_document(self, text: str, *, fallback_title: str, fallback_path: str) -> Payload:
+    def _import_document(
+        self, text: str, *, fallback_title: str, fallback_path: str, vault: Path | None = None
+    ) -> Payload:
         """The shared half of `import_note` and `import_dir`: parse, claim-or-create, annotate.
 
         **The ref-preservation decision, in one place.** A file's ``kaya_ref`` — kaya's own export
@@ -1276,6 +1308,8 @@ class KayaClient:
             created = self.create_note(title, body=document.body, path=path or None)
 
         record = dict(created.record)
+        if vault is not None and original_ref:
+            self._import_attachments(record, original_ref.strip(), document.body, vault)
         record[IMPORTED_FROM_REF_KEY] = original_ref
         record[REF_REUSED_KEY] = bool(
             original_ref and str(record["ref"]).lower() == original_ref.strip().lower()
@@ -1287,6 +1321,42 @@ class KayaClient:
             columns=NOTE_COLUMNS,
             prose_fields=NOTE_PROSE_FIELDS,
         )
+
+    def _import_attachments(
+        self, record: dict[str, Any], original_ref: str, body: str, vault: Path
+    ) -> None:
+        """Upload ``_attachments/<original_ref>/<id>-<name>`` files to the note just created, then
+        point the body's ``/notes/<old ref>/attachments/<old id>`` references at the new ones.
+
+        A file the API refuses (type, size) is counted in ``attachments_failed`` and its reference
+        is left as it was; it does not stop the import. The body is only patched when at least one
+        reference changed."""
+        folder = vault / ATTACHMENTS_DIR / original_ref
+        if not folder.is_dir():
+            return
+        new_ref = str(record["ref"])
+        imported = failed = 0
+        updated = body
+        for file in sorted(folder.iterdir()):
+            old_id, _, name = file.name.partition("-")
+            if not file.is_file() or not old_id.isdigit() or not name:
+                continue
+            try:
+                uploaded = self.attach_file(new_ref, file, name=name)
+            except (ApiError, UsageError):
+                failed += 1
+                continue
+            imported += 1
+            updated = re.sub(
+                rf"/notes/{re.escape(original_ref)}/attachments/{old_id}(?!\d)",
+                f"/notes/{new_ref}/attachments/{uploaded.record['id']}",
+                updated,
+            )
+        if imported and updated != body:
+            record.update(self.update_note(new_ref, body=updated).record)
+        if imported or failed:
+            record[ATTACHMENTS_IMPORTED_KEY] = imported
+            record[ATTACHMENTS_FAILED_KEY] = failed
 
     # ------------------------------------------------------------ workspaces (KAY-175, ADR 0017)
 
@@ -1568,6 +1638,12 @@ class KayaClient:
 
     def __exit__(self, *_exc: object) -> None:
         self.close()
+
+
+def _safe_filename(name: Any) -> str:
+    """A display name reduced to a basename that is safe on a filesystem, or ``""``."""
+    base = str(name or "").replace("\\", "/").rsplit("/", 1)[-1].strip()
+    return "" if base in ("", ".", "..") else "".join(c for c in base if c.isprintable())
 
 
 def _disposition_name(response: httpx.Response) -> str | None:

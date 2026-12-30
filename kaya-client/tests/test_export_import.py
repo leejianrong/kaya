@@ -390,3 +390,78 @@ def test_import_dir_resolves_a_wikilink_once_its_target_lands_later_in_the_walk(
     # Sorted walk order: "a.md" sorts before "recipes.md", so the linker is created first — the
     # server, not this client, is what has to cope with that (and does, per KAN-563).
     assert titles == ["Groceries", "Recipes"]
+
+
+# ------------------------------------------------------------ attachments round trip (KAY-233)
+
+
+def _attachment_api(state: dict):
+    """A tiny stateful stand-in for the routes a vault round trip touches."""
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        path, method = request.url.path, request.method
+        state.setdefault("log", []).append((method, path))
+        if (method, path) == ("GET", "/api/v1/notes"):
+            return httpx.Response(200, json={"notes": state["notes"], "next_cursor": None})
+        if (method, path) == ("GET", "/api/v1/notes/NOTE-7/attachments"):
+            return httpx.Response(200, json=state["rows"])
+        if (method, path) == ("GET", "/api/v1/notes/NOTE-7/attachments/3"):
+            return httpx.Response(200, content=b"\x89PNG-bytes")
+        if (method, path) == ("PUT", "/api/v1/notes/NOTE-7"):
+            return httpx.Response(409, json={"error": {"code": "ref_taken", "message": "taken"}})
+        if (method, path) == ("POST", "/api/v1/notes"):
+            return httpx.Response(201, json={**GROCERIES, "ref": "NOTE-50", "body": "x"})
+        if (method, path) == ("POST", "/api/v1/notes/NOTE-50/attachments"):
+            state["uploaded"] = request.content
+            return httpx.Response(
+                201,
+                json={"id": 70, "filename": "shot.png", "content_type": "image/png",
+                      "size_bytes": 10, "markdown": "m"},
+            )
+        if (method, path) == ("PATCH", "/api/v1/notes/NOTE-50"):
+            state["patched"] = json.loads(request.content)["body"]
+            note = {**GROCERIES, "ref": "NOTE-50", "body": state["patched"]}
+            return httpx.Response(200, json=note)
+        return httpx.Response(500, json={"error": {"code": "unexpected", "message": path}})
+
+    return handle
+
+
+def test_a_note_with_an_image_round_trips_through_export_all_and_import_dir(tmp_path) -> None:
+    body = "see ![shot.png](/api/v1/notes/NOTE-7/attachments/3) and NOTE-7/attachments/33"
+    state = {
+        "notes": [{**READING_LIST, "ref": "NOTE-7", "path": "a/b.md", "body": body}],
+        "rows": [{"id": 3, "filename": "shot.png", "content_type": "image/png", "size_bytes": 10}],
+    }
+    with client_over(_attachment_api(state)) as client:
+        client.export_all(tmp_path)
+
+    exported = tmp_path / "_attachments" / "NOTE-7" / "3-shot.png"
+    assert exported.read_bytes() == b"\x89PNG-bytes"
+    assert "/attachments/3" in (tmp_path / "a" / "b.md").read_text(encoding="utf-8")
+
+    with client_over(_attachment_api(state)) as client:
+        payload = client.import_dir(tmp_path)
+
+    assert b'filename="shot.png"' in state["uploaded"]
+    assert "![shot.png](/api/v1/notes/NOTE-50/attachments/70)" in state["patched"]
+    assert "NOTE-7/attachments/33" in state["patched"], "only the exact id is rewritten"
+    assert payload.records[0]["attachments_imported"] == 1
+    assert payload.records[0]["attachments_failed"] == 0
+
+
+def test_import_dir_never_reads_notes_from_the_attachments_folder(tmp_path) -> None:
+    (tmp_path / "_attachments" / "NOTE-7").mkdir(parents=True)
+    (tmp_path / "_attachments" / "NOTE-7" / "3-readme.md").write_text("# not a note")
+    handler = responder(201, GROCERIES)
+    with client_over(handler) as client:
+        payload = client.import_dir(tmp_path)
+    assert payload.records == ()
+    assert not hasattr(handler, "seen")
+
+
+def test_a_note_that_links_to_no_attachment_costs_no_extra_requests(tmp_path) -> None:
+    state = {"notes": [{**READING_LIST, "body": "plain"}], "rows": []}
+    with client_over(_attachment_api(state)) as client:
+        client.export_all(tmp_path)
+    assert state["log"] == [("GET", "/api/v1/notes")]

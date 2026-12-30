@@ -232,6 +232,14 @@ kaya export-all ./vault      # every note you own, one file per note
 kaya import-all ./vault      # every *.md file under the directory, recursively
 ```
 
+Attachments travel with the vault. For every note whose body links to an attachment, `export-all`
+writes the files to `_attachments/<ref>/<id>-<filename>` next to the notes, and leaves the body
+exactly as stored, so its links still name `/api/v1/notes/<ref>/attachments/<id>`. (Obsidian will
+not draw those images; the files are there so nothing is lost.) `import-all` skips that folder when
+looking for notes, uploads each file to the note it creates, and rewrites the body's links to the
+new note ref and attachment id. A file the server refuses is counted in `attachments_failed` and its
+link is left alone. A single `note import` does not read the folder.
+
 `import-all` walks files in any order — `[[Title]]` links are resolved against the whole batch as
 it's created, so a link named before its target has been walked is simply unresolved until the
 target arrives, the same reconciliation an ordinary edit already gets.
