@@ -32,6 +32,7 @@
     type TreeNode,
   } from '../lib/tree'
   import type { Note } from '../lib/types'
+  import MatchLines from './MatchLines.svelte'
 
   /**
    * KAN-554's sidebar: a folder tree over the `path` column. **Tree-only since KAN-1996**; the flat
@@ -849,6 +850,7 @@
       <a
         href={routeHref({ name: 'note', ref: note.ref })}
         class="row note"
+        class:hit={searching && (note.context?.length ?? 0) > 0}
         class:open={isOpen(note)}
         aria-current={isOpen(note) ? 'page' : undefined}
         style:--depth={depthOf(depth)}
@@ -866,6 +868,9 @@
         <span class="title">{label(note)}</span>
         {#if secondary !== ''}
           <span class="sub">{secondary}</span>
+        {/if}
+        {#if searching && note.context !== undefined && note.context.length > 0}
+          <span class="context"><MatchLines lines={note.context} /></span>
         {/if}
       </a>
     {/if}
@@ -1259,6 +1264,21 @@
     line-height: 1.2;
     text-align: left;
     text-decoration: none;
+  }
+
+  /* KAY-205: a search result with context lines grows past the fixed row height and wraps them
+     under the title. */
+  .row.hit {
+    flex-wrap: wrap;
+    height: auto;
+    padding-block: var(--space-1);
+  }
+
+  .context {
+    flex: 0 0 100%;
+    min-width: 0;
+    padding-left: 16px;
+    box-sizing: border-box;
   }
 
   .row:hover {

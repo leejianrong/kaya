@@ -91,7 +91,9 @@ import { watchViewport } from './lib/viewport'
   } from './lib/workspaces'
   import { currentWindowClass, watchWindowClass, type WindowClass } from './lib/windowClass'
   import { desktopChrome } from './lib/desktopChrome'
+  import { isSearchShortcut } from './lib/search'
   import PaneHeader from './components/PaneHeader.svelte'
+  import SearchPanel from './components/SearchPanel.svelte'
   import SidebarChrome from './components/SidebarChrome.svelte'
   import StatusBar from './components/StatusBar.svelte'
 
@@ -791,7 +793,34 @@ import { watchViewport } from './lib/viewport'
     commitPanels({ leftOpen: !panelPrefs.leftOpen })
   }
 
+  /**
+   * KAY-205: which panel the desktop left sidebar shows. `search` is a mode of the sidebar and not
+   * a route, so a search stays put while notes open beside it.
+   */
+  let leftPanel: 'files' | 'search' = $state('files')
+  let searchPanel: { focus: () => void } | undefined = $state()
+
+  /** Ctrl/Cmd+Shift+F, or the switcher's button: show the Search panel and put the caret in it. */
+  function openSearch(): void {
+    if (!desktop) {
+      document.querySelector<HTMLInputElement>('[data-testid="search-input"]')?.focus()
+      return
+    }
+    if (!panelPrefs.leftOpen) {
+      toggleList()
+    }
+    if (leftPanel === 'search') {
+      searchPanel?.focus()
+    }
+    leftPanel = 'search'
+  }
+
   function onShortcut(event: KeyboardEvent): void {
+    if (listShown && isSearchShortcut(event) && !event.defaultPrevented) {
+      event.preventDefault()
+      openSearch()
+      return
+    }
     if (
       listShown &&
       (event.ctrlKey || event.metaKey) &&
@@ -1197,9 +1226,19 @@ import { watchViewport } from './lib/viewport'
            tabbable); the sidebar inside keeps its own layout. -->
       <div class="list-panel" id="list-panel" inert={!leftOpen}>
         {#if desktop}
-          <SidebarChrome part="top" {route} ontoggle={toggleList} />
+          <SidebarChrome
+            part="top"
+            {route}
+            ontoggle={toggleList}
+            searchOpen={leftPanel === 'search'}
+            onsearch={() => (leftPanel === 'search' ? (leftPanel = 'files') : openSearch())}
+            onleavesearch={() => (leftPanel = 'files')}
+          />
         {/if}
         <WorkspaceSwitcher {workspaces} {container} onswitch={switchContainer} />
+        {#if desktop && leftPanel === 'search'}
+          <SearchPanel bind:this={searchPanel} {route} {container} onunauthenticated={discard} />
+        {:else}
         <Sidebar
           {notes}
           {route}
@@ -1217,6 +1256,7 @@ import { watchViewport } from './lib/viewport'
           onmovetoworkspace={listCanMove ? (target) => (moving = target) : undefined}
           onnewfolder={addPlaceholder}
         />
+        {/if}
         {#if desktop}
           <SidebarChrome part="footer" {route} />
         {/if}

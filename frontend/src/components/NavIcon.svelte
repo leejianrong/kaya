@@ -25,6 +25,7 @@
   import unfoldMore from '@material-symbols/svg-400/outlined/unfold_more.svg?raw'
   import myLocation from '@material-symbols/svg-400/outlined/my_location.svg?raw'
   import chevronRight from '@material-symbols/svg-400/outlined/chevron_right.svg?raw'
+  import searchIcon from '@material-symbols/svg-400/outlined/search.svg?raw'
   import checkIcon from '@material-symbols/svg-400/outlined/check.svg?raw'
 
   export type IconName =
@@ -45,6 +46,7 @@
     | 'locate'
     | 'chevron'
     | 'check'
+    | 'search'
 
   /** The one `d` attribute of a Material Symbols file. A path is data here, never markup. */
   function pathOf(svg: string): string {
@@ -69,6 +71,7 @@
     locate: pathOf(myLocation),
     chevron: pathOf(chevronRight),
     check: pathOf(checkIcon),
+    search: pathOf(searchIcon),
   }
 </script>
 

@@ -249,7 +249,10 @@ def search_notes(
     """Notes matching `q`, ranked by relevance (KAN-558) — the same shape `list_notes` returns,
     because `KayaClient.list_notes` is the one call both verbs make (KAN-559). Paged like
     `list_notes`: pass `next_cursor` back as `cursor` with the same `q`. `workspace` or
-    `personal=True` searches one container, as on `list_notes`."""
+    `personal=True` searches one container, as on `list_notes`.
+
+    `q` takes operators: `path:projects/x`, `title:plan` (either may be negated: `-path:archive`),
+    `"exact phrase"` and `-word`. Any other `word:` is searched literally."""
     try:
         payload = tools.search_notes(q, cursor, limit, workspace, personal)
         return render(payload, fields=fields, text_limit=_text_limit(), fmt="data")

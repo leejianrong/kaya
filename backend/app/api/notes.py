@@ -64,10 +64,13 @@ from app.api.schemas import (
     NoteUpdate,
     NoteVersionList,
     NoteVersionRead,
+    SearchHit,
+    SearchList,
     TrashedNoteRead,
     TrashList,
 )
 from app.api.search import SearchTerm
+from app.api.search_context import match_lines
 from app.auth import (
     ROLE_ACCESS,
     Access,
@@ -80,6 +83,7 @@ from app.auth import (
     notes_visible_to,
     notes_with_paths,
     require_personal_space,
+    search_headline,
     search_rank,
     workspace_role_of,
 )
@@ -177,7 +181,7 @@ def list_notes(
     response: Response,
     limit: PageLimit = DEFAULT_LIMIT,
     cursor: PageCursor = None,
-) -> NoteList:
+) -> NoteList | SearchList:
     """Every note the caller may read, newest first — or, with ``?q=``, the ones that match it.
 
     Scoped in SQL by ``notes_visible_to``, not filtered afterwards: SLICES §V1 asks for another
@@ -229,7 +233,12 @@ def list_notes(
         statement = statement.where(
             after_key(Note.updated_at if rank is None else rank, key, last_id)
         )
-    notes = list(session.scalars(statement.limit(limit + 1)))
+    headline = None if term is None else search_headline(term)
+    if headline is not None:
+        statement = statement.add_columns(headline)
+    rows = session.execute(statement.limit(limit + 1)).all()
+    notes = [row[0] for row in rows]
+    headlines = [row[1] if headline is not None else None for row in rows]
     next_cursor = None
     if len(notes) > limit:
         notes = notes[:limit]
@@ -240,7 +249,13 @@ def list_notes(
             last_rank = session.scalar(select(rank).where(Note.id == last.id))
             next_cursor = encode_cursor(term, float(last_rank), last.id, scope)
         response.headers["X-Next-Cursor"] = next_cursor
-    return NoteList(notes=[NoteRead.of(note) for note in notes], next_cursor=next_cursor)
+    if term is None:
+        return NoteList(notes=[NoteRead.of(note) for note in notes], next_cursor=next_cursor)
+    hits = [
+        SearchHit(**NoteRead.of(note).model_dump(), context=match_lines(found))
+        for note, found in zip(notes, headlines, strict=False)
+    ]
+    return SearchList(notes=hits, next_cursor=next_cursor)
 
 
 @router.get("/notes/trash", summary="List the caller's trashed notes, newest-trashed first")
