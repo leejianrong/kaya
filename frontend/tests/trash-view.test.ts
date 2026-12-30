@@ -49,7 +49,7 @@ beforeEach(() => {
     const url = String(input)
     const method = init?.method ?? 'GET'
     requests.push({ url, method })
-    if (url === '/api/v1/notes/trash') {
+    if (url === '/api/v1/notes/trash?workspace_id=personal') {
       return json({ notes: list, next_cursor: null })
     }
     if (url.endsWith('/restore')) {
@@ -78,6 +78,7 @@ function render() {
     mount(TrashView, {
       target: host,
       props: {
+        container: null,
         onrestored: (ref: string) => restored.push(ref),
         onexpired: (reason: string) => expired.push(reason),
       },

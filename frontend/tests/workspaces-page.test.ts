@@ -52,6 +52,9 @@ beforeEach(() => {
     if (custom !== null) {
       return custom
     }
+    if (url === '/api/v1/me') {
+      return json(200, { user_id: OWNER.user_id, email: OWNER.email })
+    }
     if (/\/workspaces\/\d+\/members$/.test(url) && method === 'GET') {
       return json(200, memberRows)
     }
@@ -130,7 +133,7 @@ describe('writes', () => {
     render([])
     q<HTMLFormElement>('workspace-create-form')!.requestSubmit()
     await flush()
-    expect(calls).toHaveLength(0)
+    expect(calls.filter((c) => c.url !== '/api/v1/me')).toHaveLength(0)
     expect(q('problem')).not.toBeNull()
   })
 
@@ -245,5 +248,55 @@ describe('the switcher', () => {
     select.value = '1'
     select.dispatchEvent(new Event('change', { bubbles: true }))
     expect(select.value).toBe('personal')
+  })
+})
+
+describe('you and leaving (KAY-175)', () => {
+  it('marks your own row and gives it no Remove', async () => {
+    render([ws(1, 'owner')])
+    await openFirst()
+    const rows = [...host.querySelectorAll('[data-testid="member-row"]')]
+    expect(rows[0]!.querySelector('[data-testid="member-you"]')).not.toBeNull()
+    expect(rows[1]!.querySelector('[data-testid="member-you"]')).toBeNull()
+    expect(rows[0]!.querySelector('[data-testid="member-remove"]')).toBeNull()
+  })
+
+  it('hides Leave from the last owner', async () => {
+    render([ws(1, 'owner')])
+    await openFirst()
+    expect(q('workspace-leave')).toBeNull()
+  })
+
+  it('lets an editor leave, then reports the workspace gone', async () => {
+    // The caller (OWNER's id from /me) is an editor here; someone else owns it.
+    memberRows = [{ ...OWNER, user_id: '00000000-0000-4000-8000-000000000009', email: 'x@x.io' }, { ...EDITOR, user_id: OWNER.user_id, email: OWNER.email }]
+    respond = (_url, method) => (method === 'DELETE' ? json(204, null) : null)
+    const onchange = render([ws(1, 'editor')])
+    await openFirst()
+    q<HTMLButtonElement>('workspace-leave')!.click()
+    await flush()
+    const del = calls.find((c) => c.method === 'DELETE')
+    expect(del?.url).toBe(`/api/v1/workspaces/1/members/${OWNER.user_id}`)
+    expect(onchange).toHaveBeenCalledWith(1)
+  })
+
+  it('lets an owner leave when another owner remains', async () => {
+    memberRows = [OWNER, { ...EDITOR, role: 'owner' }]
+    render([ws(1, 'owner')])
+    await openFirst()
+    expect(q('workspace-leave')).not.toBeNull()
+  })
+
+  it('reports your own role change so the rest of the app follows', async () => {
+    memberRows = [OWNER, { ...EDITOR, role: 'owner' }]
+    respond = (_url, method) => (method === 'PATCH' ? json(200, { ...OWNER, role: 'editor' }) : null)
+    const onchange = render([ws(1, 'owner')])
+    await openFirst()
+    const select = host.querySelector<HTMLSelectElement>('[data-testid="member-role-select"]')!
+    select.value = 'editor'
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+    await flush()
+    expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ role: 'editor' })
+    expect(onchange).toHaveBeenCalled()
   })
 })

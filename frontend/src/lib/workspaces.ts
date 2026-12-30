@@ -5,16 +5,14 @@
  * A **container** is where a note lives: `null` is the caller's personal space, a number is a
  * workspace id. The tree the SPA draws is one container at a time (ADR 0017 §Paths and folders).
  *
- * **`GET /notes` has no container filter.** It returns the personal notes and every workspace's
- * notes in one list, each carrying `workspace_id`, so {@link scopeNotes} narrows it here. That is
- * presentation of rows already downloaded, not payload shaping (ADR 0004).
+ * **The server filters.** `GET /notes`, `/notes/trash` and `/graph` take `workspace_id=<id>|personal`
+ * ({@link containerParam}); there is no client-side narrowing of a mixed list.
  *
  * Roles are the wire's (`viewer`, `editor`, `owner`); the access ladder they map to is ADR 0017's
  * `READ < WRITE < MANAGE`. The server enforces it, so everything here only decides what to *show*.
  */
 
 import { apiRequest, type RequestOptions } from './api'
-import type { Note } from './types'
 
 export type Role = 'viewer' | 'editor' | 'owner'
 export type Container = number | null
@@ -54,6 +52,16 @@ export function renameWorkspace(id: number, name: string, options: Options = {})
 /** `409 workspace_not_empty` when it still holds notes; the API's message says so. */
 export async function deleteWorkspace(id: number, options: Options = {}): Promise<void> {
   await apiRequest<null>(`workspaces/${id}`, { ...options, method: 'DELETE' })
+}
+
+/** `GET /me`: the caller's account id and email, so a member screen can tell which row is theirs. */
+export interface Me {
+  user_id: string
+  email: string
+}
+
+export function fetchMe(options: Options = {}): Promise<Me> {
+  return apiRequest<Me>('me', options)
 }
 
 export function listMembers(id: number, options: Options = {}): Promise<Member[]> {
@@ -129,9 +137,9 @@ export function isRole(value: unknown): value is Role {
 
 // ---- the container in force ---------------------------------------------------------------------
 
-/** The notes of one container, in the order given (a search's relevance order survives). */
-export function scopeNotes(notes: readonly Note[], container: Container): Note[] {
-  return notes.filter((note) => (note.workspace_id ?? null) === container)
+/** The `workspace_id` query value for a container: `personal` or the id (the API's own spelling). */
+export function containerParam(container: Container): string {
+  return container === null ? 'personal' : String(container)
 }
 
 /** The remembered container if the caller still belongs to it, else personal. */
@@ -224,26 +232,81 @@ export interface MemberControls {
   reason: string | null
 }
 
+const LAST_OWNER =
+  'A workspace keeps at least one owner. Make someone else an owner first.'
+
 /**
  * What the caller may do to one row. Only an owner manages members; and the last owner can be
  * neither demoted nor removed (the server answers `409 last_owner`, but a button that cannot work
- * should not look like it can).
+ * should not look like it can). The caller's own row has no Remove: leaving is {@link canLeave}'s
+ * own button, so "remove me" is never two controls. `meId` is `null` until `GET /me` answers.
  */
 export function memberControls(
   callerRole: Role | null,
   member: Member,
   members: readonly Member[],
+  meId: string | null = null,
 ): MemberControls {
   if (!canManage(callerRole)) {
     return { canChangeRole: false, canRemove: false, reason: null }
   }
   const owners = members.filter((found) => found.role === 'owner').length
   if (member.role === 'owner' && owners <= 1) {
-    return {
-      canChangeRole: false,
-      canRemove: false,
-      reason: 'A workspace keeps at least one owner. Make someone else an owner first.',
-    }
+    return { canChangeRole: false, canRemove: false, reason: LAST_OWNER }
   }
-  return { canChangeRole: true, canRemove: true, reason: null }
+  return { canChangeRole: true, canRemove: member.user_id !== meId, reason: null }
+}
+
+/** Whether to offer "Leave workspace": the caller is in the list and is not its last owner. */
+export function canLeave(members: readonly Member[], meId: string | null): boolean {
+  const mine = members.find((member) => member.user_id === meId)
+  if (mine === undefined) {
+    return false
+  }
+  return mine.role !== 'owner' || members.filter((found) => found.role === 'owner').length > 1
+}
+
+// ---- moving a note between containers --------------------------------------------------------------
+
+export interface MoveTarget {
+  container: Container
+  name: string
+}
+
+/**
+ * The containers a note in `source` can be moved to (ADR 0017 amendment): MANAGE on the source and
+ * WRITE on the destination, else none, so the menu item is absent rather than failing.
+ */
+export function moveTargets(workspaces: readonly Workspace[], source: Container): MoveTarget[] {
+  if (!canManage(roleIn(workspaces, source))) {
+    return []
+  }
+  const all: Container[] = [null, ...workspaces.map((workspace) => workspace.id)]
+  return all
+    .filter((container) => container !== source && canWrite(roleIn(workspaces, container)))
+    .map((container) => ({ container, name: containerName(workspaces, container) }))
+}
+
+/** The sentence the confirm dialog opens with. */
+export function moveSummary(title: string, from: string, to: string): string {
+  return `Move "${title}" from ${from} to ${to}.`
+}
+
+export const MOVE_WARNING =
+  'This changes who can see it; links to and from it are re-resolved in the new container.'
+
+/** A refusal in words for the dialog; `error` is whatever the call threw. */
+export function moveFailure(error: unknown, from: string, to: string): string {
+  const code = (error as { code?: unknown } | null)?.code
+  const status = (error as { status?: unknown } | null)?.status
+  if (code === 'note_forbidden') {
+    return `You need to be an owner of ${from} to move a note out of it.`
+  }
+  if (code === 'workspace_forbidden' || code === 'workspace_not_found') {
+    return `You cannot add notes to ${to}. It may have changed since you opened this page.`
+  }
+  if (status === 404) {
+    return 'That note is gone (deleted, or no longer visible to you).'
+  }
+  return error instanceof Error ? error.message : 'Could not move the note.'
 }

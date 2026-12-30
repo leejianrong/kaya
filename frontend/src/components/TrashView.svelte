@@ -2,6 +2,7 @@
   import { ApiError } from '../lib/api'
   import { listTrash, purgeNote, restoreNote } from '../lib/notes'
   import type { TrashedNote } from '../lib/types'
+  import type { Container } from '../lib/workspaces'
 
   /**
    * KAY-139's `/trash`: what was deleted, with Restore and a two-step "Delete forever".
@@ -17,9 +18,12 @@
    * confirmation because it is the undo. Text interpolation only, never `{@html}`.
    */
   const {
+    container,
     onrestored,
     onexpired,
   }: {
+    /** The container the switcher has chosen (KAY-175): the server lists only its trash. */
+    container: Container
     /** A note was restored: the ref to open, and the note list needs a refresh. */
     onrestored: (ref: string) => void
     /** The API refused the credential; see `GraphView.svelte`'s identical prop. */
@@ -43,7 +47,8 @@
 
   $effect(() => {
     let live = true
-    listTrash().then(
+    loading = true
+    listTrash({ workspace: container }).then(
       (found) => {
         if (live) {
           notes = found

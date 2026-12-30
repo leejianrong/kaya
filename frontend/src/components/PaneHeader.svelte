@@ -27,6 +27,7 @@
     paneOpen,
     backlinkCount,
     canCreate,
+    onmovetoworkspace,
     onmode,
     ontoggleleft,
     ontogglepane,
@@ -40,6 +41,8 @@
     paneOpen: boolean
     backlinkCount: number | null
     canCreate: boolean
+    /** KAY-175: present only when this note can be moved to another container. */
+    onmovetoworkspace?: () => void
     onmode: (next: NoteMode) => void
     ontoggleleft: () => void
     ontogglepane: () => void
@@ -153,6 +156,11 @@
           <button type="button" role="menuitem" onclick={() => { menuOpen = false; ontogglepane() }}>
             {paneOpen ? 'Hide' : 'Show'} links and history
           </button>
+          {#if onmovetoworkspace !== undefined}
+            <button type="button" role="menuitem" onclick={() => { menuOpen = false; onmovetoworkspace() }} data-testid="move-to-workspace">
+              Move to workspace…
+            </button>
+          {/if}
           <a role="menuitem" href="/graph" onclick={(event) => { menuOpen = false; interceptClick(event, '/graph') }}>Graph view</a>
           <a role="menuitem" href="/trash" onclick={(event) => { menuOpen = false; interceptClick(event, '/trash') }}>Trash</a>
         </div>
