@@ -13,6 +13,8 @@
  */
 
 /** One note. Every identifier in here is one the backend's ref resolver accepts back verbatim. */
+import type { MatchLine } from './search'
+
 export interface Note {
   ref: string
   id: number
@@ -29,6 +31,8 @@ export interface Note {
    * It also says what `path` is relative to: each container has its own folders.
    */
   workspace_id: number | null
+  /** Only on a search hit (`?q=`, KAY-205): the lines that matched, with the match offsets. */
+  context?: MatchLine[]
 }
 
 /** A note in the trash (`GET /api/v1/notes/trash`, KAY-139): a note plus when it was trashed. */

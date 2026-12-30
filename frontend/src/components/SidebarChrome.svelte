@@ -14,7 +14,19 @@
     part,
     route,
     ontoggle,
-  }: { part: 'top' | 'footer'; route: Route; ontoggle?: () => void } = $props()
+    searchOpen = false,
+    onsearch,
+    onleavesearch,
+  }: {
+    part: 'top' | 'footer'
+    route: Route
+    ontoggle?: () => void
+    /** KAY-205: the sidebar shows the Search panel instead of the note list. */
+    searchOpen?: boolean
+    onsearch?: () => void
+    /** Any section link returns the sidebar to its note list. */
+    onleavesearch?: () => void
+  } = $props()
 
   const switcher = NAV_DESTINATIONS.filter((d) => d.label !== 'Settings')
   const settings = NAV_DESTINATIONS.find((d) => d.label === 'Settings')
@@ -23,7 +35,7 @@
 {#if part === 'top'}
   <nav class="top" aria-label="Sections" data-testid="nav-column">
     {#each switcher as destination (destination.label)}
-      {@const active = navActive(destination, route)}
+      {@const active = navActive(destination, route) && !(searchOpen && destination.label === 'Notes')}
       <a
         class="icon"
         class:active
@@ -31,11 +43,29 @@
         aria-current={active ? 'page' : undefined}
         aria-label={destination.label}
         title={destination.label}
-        onclick={(event) => interceptClick(event, destination.href)}
+        onclick={(event) => {
+          onleavesearch?.()
+          interceptClick(event, destination.href)
+        }}
         data-testid={`nav-item-${destination.label.toLowerCase()}`}
       >
         <NavIcon name={destination.icon} size={20} />
       </a>
+      {#if destination.label === 'Notes'}
+        <button
+          type="button"
+          class="icon"
+          class:active={searchOpen}
+          aria-pressed={searchOpen}
+          aria-keyshortcuts="Control+Shift+F Meta+Shift+F"
+          aria-label="Search"
+          title="Search (Ctrl+Shift+F)"
+          onclick={onsearch}
+          data-testid="nav-item-search"
+        >
+          <NavIcon name="search" size={20} />
+        </button>
+      {/if}
     {/each}
     <button
       type="button"
