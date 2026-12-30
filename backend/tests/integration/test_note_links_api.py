@@ -431,11 +431,9 @@ def test_backlinks_for_a_missing_note_is_the_same_404_as_every_other_ref_route(
     bare = client.get(f"{NOTES}/9999/backlinks", headers=auth())
 
     assert prefixed.status_code == bare.status_code == 404
-    assert (
-        prefixed.json()
-        == bare.json()
-        == {"error": {"code": "note_not_found", "message": "no such note"}}
-    )
+    assert prefixed.json() == bare.json() == {
+        "error": {"code": "note_not_found", "message": "no such note"}
+    }
 
 
 def test_backlinks_for_another_users_note_is_403_not_404(client: Any) -> None:
@@ -481,7 +479,9 @@ def test_renaming_a_note_leaves_existing_backlinks_to_it_intact(client: Any) -> 
         "the backlink must exist before the rename, or the assertion after it proves nothing"
     )
 
-    renamed = client.patch(f"{NOTES}/{target['ref']}", json={"title": "New Name"}, headers=auth())
+    renamed = client.patch(
+        f"{NOTES}/{target['ref']}", json={"title": "New Name"}, headers=auth()
+    )
     assert renamed.status_code == 200, renamed.text
     assert renamed.json()["title"] == "New Name"
 
@@ -501,7 +501,9 @@ def test_the_body_of_the_linking_note_is_not_rewritten_by_a_rename(client: Any) 
     target = create(client, title="Old Name")
     linking = create(client, title="Points at it", body="see [[Old Name]]")
 
-    renamed = client.patch(f"{NOTES}/{target['ref']}", json={"title": "New Name"}, headers=auth())
+    renamed = client.patch(
+        f"{NOTES}/{target['ref']}", json={"title": "New Name"}, headers=auth()
+    )
     assert renamed.status_code == 200, renamed.text
 
     read = client.get(f"{NOTES}/{linking['ref']}", headers=auth())
@@ -681,7 +683,9 @@ def test_links_stay_a_200_with_unresolved_rows_when_pandan_is_stopped(
     failing safely as a whole.
     """
     create(client, title="Deploy runbook", body="steps")
-    note = create(client, title="Monday", body="see [[Deploy runbook]], [[KAN-501]] and [[EPIC-3]]")
+    note = create(
+        client, title="Monday", body="see [[Deploy runbook]], [[KAN-501]] and [[EPIC-3]]"
+    )
 
     pandan.available = False
 

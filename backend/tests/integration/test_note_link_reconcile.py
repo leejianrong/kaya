@@ -153,7 +153,9 @@ def test_editing_the_body_adds_new_links_and_removes_missing_ones(client: Any, e
         ("KAN", "KAN-1")
     ]
 
-    edited = client.patch(f"{NOTES}/{created['ref']}", json={"body": "[[EPIC-9]]"}, headers=auth())
+    edited = client.patch(
+        f"{NOTES}/{created['ref']}", json={"body": "[[EPIC-9]]"}, headers=auth()
+    )
     assert edited.status_code == 200, edited.text
 
     rows = links_of(engine, created["id"])
@@ -343,7 +345,9 @@ def test_renaming_a_note_into_a_title_resolves_other_notes_pending_links_too(
     target = create(client, title="Something Else", body="")
     assert link_row(engine, linker["id"]).resolved_id is None
 
-    renamed = client.patch(f"{NOTES}/{target['ref']}", json={"title": "Some Title"}, headers=auth())
+    renamed = client.patch(
+        f"{NOTES}/{target['ref']}", json={"title": "Some Title"}, headers=auth()
+    )
     assert renamed.status_code == 200, renamed.text
 
     assert link_row(engine, linker["id"]).resolved_id == target["id"]
@@ -453,7 +457,9 @@ def test_the_backward_pass_never_crosses_an_owner_boundary_either(
     )
 
 
-def test_an_ambiguous_title_resolves_to_the_newest_matching_note(client: Any, engine: Any) -> None:
+def test_an_ambiguous_title_resolves_to_the_newest_matching_note(
+    client: Any, engine: Any
+) -> None:
     """Title is not unique (`app/models/note.py`). The module docstring argues for "newest wins"
     as the same tie-break direction this codebase uses everywhere else one is needed; this is that
     argument, proven against real auto-incrementing ids rather than assumed from the query's

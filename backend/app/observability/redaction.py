@@ -151,7 +151,9 @@ def scrub(value: Any, *, depth: int = 0) -> Any:
             # The key is scrubbed too. It is nearly always a field name, but a mapping keyed on
             # something a caller supplied is not exotic, and a key is as printable as a value.
             scrub_text(str(key)): (
-                REDACTED if str(key).lower() in SENSITIVE_HEADERS else scrub(item, depth=depth + 1)
+                REDACTED
+                if str(key).lower() in SENSITIVE_HEADERS
+                else scrub(item, depth=depth + 1)
             )
             for key, item in value.items()
         }

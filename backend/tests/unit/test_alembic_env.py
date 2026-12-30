@@ -20,7 +20,9 @@ def test_env_py_imports_the_models_package() -> None:
     tree = ast.parse(ENV_PY.read_text(encoding="utf-8"))
 
     imported = {
-        node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module
+        node.module
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.module
     } | {
         alias.name
         for node in ast.walk(tree)

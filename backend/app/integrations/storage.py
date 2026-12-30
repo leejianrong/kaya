@@ -101,17 +101,13 @@ class R2ObjectStorage:
         self._bucket = bucket
         # `client` passed in (tests only) carries its own configuration; built here otherwise —
         # the same asymmetry `PandanCardEpicUpstream`'s constructor comment argues for its client.
-        self._client = (
-            client
-            if client is not None
-            else boto3.client(
-                "s3",
-                endpoint_url=endpoint_url,
-                aws_access_key_id=access_key_id,
-                aws_secret_access_key=secret_access_key,
-                region_name=region,
-                config=BotoConfig(signature_version="s3v4"),
-            )
+        self._client = client if client is not None else boto3.client(
+            "s3",
+            endpoint_url=endpoint_url,
+            aws_access_key_id=access_key_id,
+            aws_secret_access_key=secret_access_key,
+            region_name=region,
+            config=BotoConfig(signature_version="s3v4"),
         )
 
     def put(self, key: str, body: BinaryIO, *, content_type: str) -> None:

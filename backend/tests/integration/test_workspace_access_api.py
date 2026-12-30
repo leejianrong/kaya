@@ -89,7 +89,8 @@ def world(database_url: str) -> Iterator[dict[str, Any]]:
         for account, role in ((ALICE, "owner"), (BOB, "editor"), (CAROL, "viewer")):
             session.execute(
                 text(
-                    "INSERT INTO workspace_member (workspace_id, user_id, role) VALUES (:w, :u, :r)"
+                    "INSERT INTO workspace_member (workspace_id, user_id, role) "
+                    "VALUES (:w, :u, :r)"
                 ),
                 {"w": PLATFORM, "u": account, "r": role},
             )

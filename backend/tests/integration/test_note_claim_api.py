@@ -319,7 +319,9 @@ def test_claim_still_validates_the_body(client: Any) -> None:
 # ------------------------------------------------------------ the sequence bump, deterministically
 
 
-def test_claiming_a_ref_ahead_of_the_sequence_advances_it_forward(client: Any, engine: Any) -> None:
+def test_claiming_a_ref_ahead_of_the_sequence_advances_it_forward(
+    client: Any, engine: Any
+) -> None:
     """The edge case a well-behaved import never hits (a ref no deployment's sequence has ever
     reached) but this route still has to survive: claim `current + 50`, then prove an *ordinary*
     create afterward never reaches back into the range this just claimed.

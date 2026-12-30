@@ -202,7 +202,9 @@ def reconcile_note_links(session: Session, note: Note) -> None:
     reconcile that failed partway through must not leave a note whose stored body and stored edges
     disagree, and the only way to guarantee that without a second transaction is to never open one.
     """
-    existing = session.scalars(select(NoteLink).where(NoteLink.source_note_id == note.id)).all()
+    existing = session.scalars(
+        select(NoteLink).where(NoteLink.source_note_id == note.id)
+    ).all()
     refs: list[Ref] = [*find_wikilinks(note.body), *find_note_title_links(note.body)]
     plan = plan_note_link_changes(existing, refs)
 

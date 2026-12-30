@@ -76,7 +76,9 @@ async def get_access_token_db(session: AsyncSessionDep):
     yield SQLAlchemyAccessTokenDatabase(session, KayaSession)
 
 
-AccessTokenDbDep = Annotated[AccessTokenDatabase[KayaSession], Depends(get_access_token_db)]
+AccessTokenDbDep = Annotated[
+    AccessTokenDatabase[KayaSession], Depends(get_access_token_db)
+]
 
 
 async def get_database_strategy(access_token_db: AccessTokenDbDep) -> DatabaseStrategy:

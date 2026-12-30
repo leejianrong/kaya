@@ -218,7 +218,9 @@ def test_the_authorized_read_of_one_note_still_tells_403_from_404(
 
 
 def _add_member(session: Any, user_id: uuid.UUID, role: str) -> None:
-    session.execute(INSERT_MEMBER, {"workspace_id": PLATFORM_ID, "user_id": user_id, "role": role})
+    session.execute(
+        INSERT_MEMBER, {"workspace_id": PLATFORM_ID, "user_id": user_id, "role": role}
+    )
     session.commit()
 
 

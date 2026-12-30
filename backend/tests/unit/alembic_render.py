@@ -84,18 +84,8 @@ def ruff_check(path: Path) -> subprocess.CompletedProcess[str]:
     has ruff installed.
     """
     return subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "ruff",
-            "check",
-            "--no-cache",
-            "--output-format",
-            "concise",
-            "--config",
-            str(PYPROJECT),
-            str(path),
-        ],
+        [sys.executable, "-m", "ruff", "check", "--no-cache", "--output-format", "concise",
+         "--config", str(PYPROJECT), str(path)],
         capture_output=True,
         text=True,
         check=False,

@@ -492,7 +492,8 @@ def test_the_fast_path_cannot_skip_anything_the_patterns_match() -> None:
     corpus += [f"{header}: {TOKEN}" for header in redaction.SENSITIVE_HEADERS]
     corpus += [f"{header.title()}={TOKEN}" for header in redaction.SENSITIVE_HEADERS]
     corpus += [
-        f"Headers({{'{header}': 'Bearer {TOKEN}'}})" for header in redaction.SENSITIVE_HEADERS
+        f"Headers({{'{header}': 'Bearer {TOKEN}'}})"
+        for header in redaction.SENSITIVE_HEADERS
     ]
 
     def unconditional(value: str) -> str:

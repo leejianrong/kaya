@@ -129,13 +129,8 @@ def create_note(client: Any, token: str = ALICE_TOKEN, **fields: str) -> dict[st
 
 
 def upload(
-    client: Any,
-    ref: str,
-    token: str = ALICE_TOKEN,
-    *,
-    filename: str = "photo.png",
-    content: bytes = b"pretend-image-bytes",
-    content_type: str = "image/png",
+    client: Any, ref: str, token: str = ALICE_TOKEN, *, filename: str = "photo.png",
+    content: bytes = b"pretend-image-bytes", content_type: str = "image/png",
 ) -> Any:
     return client.post(
         f"{NOTES}/{ref}/attachments",
@@ -216,11 +211,9 @@ def test_uploading_to_a_missing_note_is_the_same_404_as_every_other_ref_route(cl
     bare = upload(client, "9999")
 
     assert prefixed.status_code == bare.status_code == 404
-    assert (
-        prefixed.json()
-        == bare.json()
-        == {"error": {"code": "note_not_found", "message": "no such note"}}
-    )
+    assert prefixed.json() == bare.json() == {
+        "error": {"code": "note_not_found", "message": "no such note"}
+    }
 
 
 def test_an_oversized_upload_is_413_and_never_reaches_storage(

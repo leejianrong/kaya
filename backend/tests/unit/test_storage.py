@@ -44,7 +44,9 @@ class FakeBotoS3Client:
             raise ClientError({"Error": {"Code": "500", "Message": "down"}}, "GetObject")
         found = self.objects.get((Bucket, Key))
         if found is None:
-            raise ClientError({"Error": {"Code": "NoSuchKey", "Message": "not found"}}, "GetObject")
+            raise ClientError(
+                {"Error": {"Code": "NoSuchKey", "Message": "not found"}}, "GetObject"
+            )
         body, content_type = found
         return {"Body": io.BytesIO(body), "ContentType": content_type}
 
@@ -73,7 +75,9 @@ def test_put_uploads_under_the_given_key_with_its_content_type(
 ) -> None:
     storage.put("42/abc.png", io.BytesIO(b"pixels"), content_type="image/png")
 
-    assert client.upload_calls == [("kaya-attachments", "42/abc.png", {"ContentType": "image/png"})]
+    assert client.upload_calls == [
+        ("kaya-attachments", "42/abc.png", {"ContentType": "image/png"})
+    ]
     assert client.objects[("kaya-attachments", "42/abc.png")] == (b"pixels", "image/png")
 
 
