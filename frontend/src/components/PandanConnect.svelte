@@ -135,8 +135,8 @@
 
 <style>
   .pandan-connect {
-    max-width: 34rem;
-    padding: 3rem 1.5rem;
+    max-width: var(--pane-max, 34rem);
+    padding: var(--pane-pad, 3rem 1.5rem);
   }
 
   h1 {
