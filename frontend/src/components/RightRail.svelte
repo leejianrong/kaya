@@ -1,11 +1,12 @@
 <script lang="ts">
   import BacklinksPanel from './BacklinksPanel.svelte'
   import HistoryPanel from './HistoryPanel.svelte'
+  import LocalGraph from './LocalGraph.svelte'
   import { nextTabIndex } from '../lib/tabs'
   import type { Note } from '../lib/types'
 
   /**
-   * The fourth region of the shell (KAN-568), now two tabs instead of one — R13/KAN-1064's History
+   * The fourth region of the shell (KAN-568), now three tabs (Backlinks, Graph, History) — R13/KAN-1064's History
    * beside KAN-568's Backlinks, per BREADBOARD.md's placement call ("a History tab beside the
    * existing Backlinks tab in the right rail").
    *
@@ -40,7 +41,7 @@
     onrestored: (stored: Note) => void
   } = $props()
 
-  const TABS = ['backlinks', 'history'] as const
+  const TABS = ['backlinks', 'graph', 'history'] as const
   let tab: (typeof TABS)[number] = $state('backlinks')
 
   /**
@@ -86,6 +87,20 @@
       type="button"
       role="tab"
       onkeydown={onTabKey}
+      id="{id}-tab-graph"
+      aria-controls="{id}-panel"
+      tabindex={tab === 'graph' ? 0 : -1}
+      aria-selected={tab === 'graph'}
+      class:active={tab === 'graph'}
+      onclick={() => (tab = 'graph')}
+      data-testid="rail-tab-graph"
+    >
+      Graph
+    </button>
+    <button
+      type="button"
+      role="tab"
+      onkeydown={onTabKey}
       id="{id}-tab-history"
       aria-controls="{id}-panel"
       tabindex={tab === 'history' ? 0 : -1}
@@ -100,6 +115,8 @@
   <div class="pane" role="tabpanel" id="{id}-panel" aria-labelledby="{id}-tab-{tab}">
     {#if tab === 'backlinks'}
       <BacklinksPanel {note} {onexpired} {oncount} />
+    {:else if tab === 'graph'}
+      <LocalGraph {note} {onexpired} />
     {:else}
       <HistoryPanel {note} {onexpired} {onrestored} />
     {/if}

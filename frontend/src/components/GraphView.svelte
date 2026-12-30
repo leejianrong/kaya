@@ -1,8 +1,9 @@
 <script lang="ts">
   import { ApiError } from '../lib/api'
   import { fetchGraph } from '../lib/graph'
-  import { layoutGraph, type Position } from '../lib/layout'
+  import { linkCounts } from '../lib/graphModel'
   import { interceptClick, routeHref } from '../lib/router'
+  import GraphCanvas from './GraphCanvas.svelte'
   import type { GraphEdge, GraphNode } from '../lib/types'
   import type { Container } from '../lib/workspaces'
 
@@ -38,30 +39,13 @@
     onexpired: (reason: string) => void
   } = $props()
 
-  const WIDTH = 900
-  const HEIGHT = 640
-
   let loading = $state(true)
   /** The last failure's prose, or `null`. The API's own message, used verbatim. */
   let failure: string | null = $state(null)
   let nodes: GraphNode[] = $state([])
   let edges: GraphEdge[] = $state([])
 
-  /**
-   * Positions, recomputed whenever `nodes`/`edges` change — which today is exactly once, on the
-   * fetch settling. Re-laying-out on every fetch rather than persisting a node's position is v1's
-   * explicit scope (`lib/layout.ts`'s docstring): nothing here remembers where a node was.
-   */
-  const positions: Map<string, Position> = $derived(
-    layoutGraph(nodes, edges, { width: WIDTH, height: HEIGHT }),
-  )
-
-  /** A node's laid-out position, or the canvas center for a ref `layoutGraph` did not place —
-   *  unreachable in practice (every node it is handed gets a position), and safer than a
-   *  non-null assertion at every one of this template's several reads of the same map. */
-  function at(ref: string): Position {
-    return positions.get(ref) ?? { x: WIDTH / 2, y: HEIGHT / 2 }
-  }
+  const counts = $derived(linkCounts(nodes, edges))
 
   function label(node: GraphNode): string {
     return node.title === '' ? node.ref : node.title
@@ -129,40 +113,23 @@
       No notes yet. Create one from the sidebar to start the graph.
     </p>
   {:else}
-    <svg
-      class="canvas"
-      viewBox="0 0 {WIDTH} {HEIGHT}"
-      role="img"
-      aria-label={`Graph of ${nodes.length} notes and ${edges.length} links`}
-      data-testid="graph-canvas"
-    >
-      <!-- Edges first, so every line sits under the nodes it connects rather than crossing a label. -->
-      {#each edges as edge (`${edge.source}→${edge.target}`)}
-        {@const from = at(edge.source)}
-        {@const to = at(edge.target)}
-        <line class="edge" x1={from.x} y1={from.y} x2={to.x} y2={to.y} />
-      {/each}
-      {#each nodes as node (node.ref)}
-        {@const p = at(node.ref)}
-        <!--
-          An SVG `<a>`, the same element `Sidebar.svelte`/`BacklinksPanel.svelte` use in HTML — a
-          real `href` so a modified click (⌘-click, middle-click) reaches `spa.py`'s history
-          fallback rather than doing nothing, and `interceptClick` routes an ordinary one through
-          `navigate()`, which is what KAN-969's unsaved-editor guard is wired to consult.
-        -->
-        <!-- No `aria-label` carrying the title: the accessible name comes from the `<text>` node
-             below instead, so a hostile title never has to survive a round trip through an
-             attribute at all — one fewer place for user content to land. -->
-        <a
-          href={routeHref({ name: 'note', ref: node.ref })}
-          onclick={(event) => interceptClick(event, `/notes/${node.ref}`)}
-          data-testid="graph-node"
-        >
-          <circle class="node-circle" cx={p.x} cy={p.y} r="8" />
-          <text class="node-label" x={p.x} y={p.y + 20} text-anchor="middle">{label(node)}</text>
-        </a>
-      {/each}
-    </svg>
+    <GraphCanvas
+      {nodes}
+      {edges}
+      label={`Graph of ${nodes.length} notes and ${edges.length} links`}
+    />
+    <!-- The text alternative to the drawing: every note with its link count, each a real link. -->
+    <details class="as-list">
+      <summary>List view</summary>
+      <ul data-testid="graph-list">
+        {#each nodes as node (node.ref)}
+          <li>
+            <a href={routeHref({ name: 'note', ref: node.ref })} onclick={(event) => interceptClick(event, `/notes/${node.ref}`)}>{label(node)}</a>
+            <span class="links">{counts.get(node.ref) ?? 0} links</span>
+          </li>
+        {/each}
+      </ul>
+    </details>
   {/if}
 </section>
 
@@ -170,9 +137,9 @@
   .graph {
     display: flex;
     flex-direction: column;
-    gap: 0.75rem;
+    gap: var(--space-3);
     height: 100%;
-    padding: 1.5rem;
+    padding: var(--space-4);
   }
 
   header {
@@ -214,33 +181,36 @@
     font-size: var(--type-body-medium-size);
   }
 
-  .canvas {
-    flex: 1;
-    min-height: 0;
-    border: 1px solid var(--outline-variant);
-    border-radius: var(--shape-md);
+  .as-list {
+    flex: none;
+    max-height: 30%;
+    overflow-y: auto;
+    color: var(--on-surface-variant);
+    font-size: var(--type-body-medium-size);
   }
 
-  .edge {
-    stroke: var(--outline-variant);
-    stroke-width: 1.5;
+  .as-list summary {
+    cursor: pointer;
   }
 
-  .node-circle {
-    fill: var(--primary);
+  .as-list ul {
+    margin: var(--space-2) 0 0;
+    padding: 0;
+    list-style: none;
   }
 
-  a:hover .node-circle {
-    fill: color-mix(in srgb, var(--primary) 70%, var(--on-surface));
+  .as-list li {
+    display: flex;
+    gap: var(--space-2);
+    padding: 2px 0;
   }
 
-  .node-label {
-    fill: var(--on-surface);
+  .as-list a {
+    color: var(--on-surface);
+  }
+
+  .links {
     font-family: var(--mono);
-    font-size: 11px;
-  }
-
-  a:hover .node-label {
-    fill: var(--primary);
+    font-size: var(--type-label-medium-size);
   }
 </style>
