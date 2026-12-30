@@ -48,6 +48,7 @@ test('expanded: the pane is closed by default, toggles from the top bar and is r
     // History tab by keyboard.
     await pane.getByRole('tab', { name: 'Backlinks' }).focus()
     await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('ArrowRight') // Backlinks, Graph, History
     await expect(pane.getByRole('tab', { name: 'History' })).toHaveAttribute('aria-selected', 'true')
 
     // Remembered across a reload, and across a navigation to another note.
