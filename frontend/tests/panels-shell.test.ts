@@ -157,10 +157,10 @@ describe("the left panel", () => {
     ) as HTMLElement;
     expect(separator.getAttribute("role")).toBe("separator");
     expect(separator.getAttribute("aria-orientation")).toBe("vertical");
-    expect(separator.getAttribute("aria-valuenow")).toBe("272");
+    expect(separator.getAttribute("aria-valuenow")).toBe("300");
     expect(separator.getAttribute("aria-valuemin")).toBe("200");
     expect(separator.getAttribute("aria-valuemax")).toBe("460");
-    expect(shell.style.getPropertyValue("--left-col")).toBe("272px");
+    expect(shell.style.getPropertyValue("--left-col")).toBe("300px");
   });
 
   it("arrow keys resize it, the width is remembered for this class only, double-click resets", async () => {
@@ -176,14 +176,14 @@ describe("the left panel", () => {
       }),
     );
     flushSync();
-    expect(shell.style.getPropertyValue("--left-col")).toBe("336px");
+    expect(shell.style.getPropertyValue("--left-col")).toBe("364px");
     expect(
       JSON.parse(localStorage.getItem(panelsStorageKey("expanded"))!).left,
-    ).toBe(336);
+    ).toBe(364);
     expect(localStorage.getItem(panelsStorageKey("medium"))).toBeNull();
     separator.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
     flushSync();
-    expect(shell.style.getPropertyValue("--left-col")).toBe("272px");
+    expect(shell.style.getPropertyValue("--left-col")).toBe("300px");
   });
 
   it("the top-bar button and Ctrl/Cmd+B collapse it to zero and make it inert", async () => {
@@ -197,7 +197,8 @@ describe("the left panel", () => {
     flushSync();
     expect(shell.style.getPropertyValue("--left-col")).toBe("0px");
     expect(inert(panel)).toBe(true);
-    expect(button.getAttribute("aria-expanded")).toBe("false");
+    // KAY-197: the collapse button lives in the (now inert) sidebar; the pane header offers expand.
+    expect(host.querySelector('[data-testid="expand-list"]')).not.toBeNull();
     expect(host.querySelector('[data-testid="resizer-left"]')).toBeNull();
     expect(
       JSON.parse(localStorage.getItem(panelsStorageKey("expanded"))!).leftOpen,
@@ -211,7 +212,7 @@ describe("the left panel", () => {
       }),
     );
     flushSync();
-    expect(shell.style.getPropertyValue("--left-col")).toBe("272px");
+    expect(shell.style.getPropertyValue("--left-col")).toBe("300px");
     expect(inert(panel)).toBe(false);
     window.dispatchEvent(
       new KeyboardEvent("keydown", {

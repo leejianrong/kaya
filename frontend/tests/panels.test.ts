@@ -22,7 +22,7 @@ import {
 
 describe("the width limits", () => {
   it("are the card numbers", () => {
-    expect(LEFT_WIDTH).toEqual({ min: 200, max: 460, default: 272 });
+    expect(LEFT_WIDTH).toEqual({ min: 200, max: 460, default: 300 });
     expect(RIGHT_WIDTH).toEqual({ min: 240, max: 480, default: 300 });
   });
 
@@ -50,7 +50,7 @@ describe("what the window can spare", () => {
   it("leaves the stored preference alone on a wide window", () => {
     expect(effectiveLeft(400, 1440, "expanded", 300)).toBe(400);
     expect(effectiveRight(400, 1440, "expanded", 400)).toBe(400);
-    expect(1440 - 112 - 400 - 400).toBeGreaterThanOrEqual(MIN_MAIN_WIDTH);
+    expect(1440 - 400 - 400).toBeGreaterThanOrEqual(MIN_MAIN_WIDTH);
   });
 });
 

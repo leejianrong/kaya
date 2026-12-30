@@ -75,6 +75,15 @@ unit-tested without a browser, decide everything; components only consume them.
 - **`lib/windowClass.ts`** owns the 600/840 breakpoints. CSS cannot import them, so stylesheets
   mirror the numbers, and `tests/window-class.test.ts` fails if a shell stylesheet uses any other
   width (the one allowance is the 60rem split stack). Do not invent a third breakpoint.
+- **`lib/desktopChrome.ts`** (KAY-197) decides the expanded layout, measured from Obsidian 1.16.2 (NOTE-62,
+  which has no ribbon, so kaya has none): `desktopChrome(...)` is true at expanded when signed in and not on
+  `tokens`/`device`, and then the shell has **no topbar and no nav column**. The left sidebar runs the full
+  height (300px default: `SidebarChrome` top row with the Notes/Graph switcher and the collapse toggle, the
+  workspace switcher and list, a footer with the app name and Settings); the note column has `PaneHeader`
+  (40px tab bar with one ARIA tab, via `lib/tabs.ts`, then a 40px view header: path breadcrumb, Read/Edit/Split,
+  a `...` menu); the right sidebar is the old supporting pane (`RightRail`, 300px); `StatusBar` floats bottom
+  right (backlinks, words and characters, mode). A collapsed sidebar is reopened from the tab bar. Medium and
+  compact still use the topbar and `NavColumn`. Breadcrumb, counts and tab label are pure helpers there.
 - **`lib/shell.ts`** (`shellRegions`) says which regions render: compact is a bottom nav with the
   list and the note as separate screens; `supportingSurface` says backlinks/history are a modal
   bottom sheet on compact (opened by the top bar's Links button) and an on-demand pane on medium
@@ -83,7 +92,7 @@ unit-tested without a browser, decide everything; components only consume them.
   toggle, which is gone. Split exists only at `expanded` and is *hidden*, never disabled, below 840;
   expanded opens in Edit, narrower opens a saved note in Read and a just-created one in Edit. The mode
   changes the layout around `EditorPane`, never its mount.
-- **`lib/panels.ts`** owns the side-panel widths (KAY-165): list 200-460 (default 272), pane 240-480
+- **`lib/panels.ts`** owns the side-panel widths (KAY-165): list 200-460 (default 300), pane 240-480
   (300), clamped to what the window leaves the note, remembered per class through `lib/shell.ts`. They
   reach CSS as `--left-col`/`--right-col` on `.shell`; a drag sets the property and commits once on
   release (`Resizer.svelte`). Resizing and the list collapse (top-bar button, Ctrl/Cmd+B) exist at

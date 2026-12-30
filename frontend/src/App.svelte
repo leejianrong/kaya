@@ -79,6 +79,10 @@ import { watchViewport } from './lib/viewport'
     writeStoredContainer,
   } from './lib/workspaces'
   import { currentWindowClass, watchWindowClass, type WindowClass } from './lib/windowClass'
+  import { desktopChrome } from './lib/desktopChrome'
+  import PaneHeader from './components/PaneHeader.svelte'
+  import SidebarChrome from './components/SidebarChrome.svelte'
+  import StatusBar from './components/StatusBar.svelte'
 
   /**
    * The shell: three regions, the route, and the two reads the regions need. Nothing else.
@@ -601,6 +605,8 @@ import { watchViewport } from './lib/viewport'
 
   const regions = $derived(shellRegions(windowClass, route, authed))
   const compact = $derived(windowClass === 'compact')
+  /** KAY-197: the expanded layout with no topbar or nav column (see `lib/desktopChrome.ts`). */
+  const desktop = $derived(desktopChrome(windowClass, route, authed))
 
   /** The open note's ref, or `null` — a derived so the effect below re-runs on a *different* note,
    *  never on a re-assignment of the same route. */
@@ -1031,6 +1037,7 @@ import { watchViewport } from './lib/viewport'
   class:tokens-or-device={authed && (route.name === 'tokens' || route.name === 'device')}
   class:railed
   class:compact
+  class:desktop
   class:animate-columns={animateColumns}
   bind:this={shellEl}
   style:--left-col="{leftOpen ? leftWidth : 0}px"
@@ -1038,6 +1045,7 @@ import { watchViewport } from './lib/viewport'
   class:toolbar-open={toolbarOn}
   data-window-class={windowClass}
 >
+  {#if !desktop}
   <header class="topbar">
     {#if listShown}
       <!-- KAY-165: collapses the note list to zero width. Ctrl/Cmd+B does the same. -->
@@ -1095,8 +1103,9 @@ import { watchViewport } from './lib/viewport'
       </button>
     {/if}
   </header>
+  {/if}
 
-  {#if regions.nav}
+  {#if regions.nav && !desktop}
     <NavColumn {route} />
   {/if}
 
@@ -1113,6 +1122,9 @@ import { watchViewport } from './lib/viewport'
       <!-- KAY-165: the wrapper is what collapses (and goes `inert`, so a zero-width list is not
            tabbable); the sidebar inside keeps its own layout. -->
       <div class="list-panel" id="list-panel" inert={!leftOpen}>
+        {#if desktop}
+          <SidebarChrome part="top" {route} ontoggle={toggleList} />
+        {/if}
         <WorkspaceSwitcher {workspaces} {container} onswitch={switchContainer} />
         <Sidebar
           {notes}
@@ -1130,6 +1142,9 @@ import { watchViewport } from './lib/viewport'
           onrenamefolder={renameFolderTo}
           onnewfolder={addPlaceholder}
         />
+        {#if desktop}
+          <SidebarChrome part="footer" {route} />
+        {/if}
       </div>
       {#if listShown && leftOpen}
         <Resizer
@@ -1147,6 +1162,23 @@ import { watchViewport } from './lib/viewport'
     {/if}
     {#if regions.main}
       <main>
+        {#if desktop}
+          <PaneHeader
+            {route}
+            {note}
+            {windowClass}
+            mode={shownMode}
+            {leftOpen}
+            {paneOpen}
+            {backlinkCount}
+            canCreate={containerWritable}
+            onmode={chooseMode}
+            ontoggleleft={toggleList}
+            ontogglepane={toggleSupporting}
+            oncreate={() => createAndOpen()}
+          />
+        {/if}
+        <div class="main-body">
         {#if route.name === 'unknown'}
           <p class="notice">
             Nothing lives at <code>{route.path}</code>. Pick a note from the list.
@@ -1181,7 +1213,7 @@ import { watchViewport } from './lib/viewport'
             `note.body`.
           -->
           <div class="note-screen" style:--kb-inset="{keyboardInset}px">
-            {#if route.name === 'note'}
+            {#if route.name === 'note' && !desktop}
               <!-- KAN-1819: above the note, not in the header — it is about this note, and on a
                    phone the header has no room. A sibling of `.split`, so it can never be the
                    thing that remounts the editor. -->
@@ -1221,7 +1253,11 @@ import { watchViewport } from './lib/viewport'
             {/if}
           </div>
         {/if}
+        </div>
       </main>
+    {/if}
+    {#if desktop && route.name === 'note' && note !== null}
+      <StatusBar backlinks={backlinkCount} text={liveDocument !== '' ? liveDocument : note.body} mode={shownMode} />
     {/if}
     {#if railed}
       <!--
@@ -1279,7 +1315,7 @@ import { watchViewport } from './lib/viewport'
   /* The list region, whenever there is one (`Sidebar` places itself by class, below). */
   .shell:has(> .list-panel) {
     grid-template-areas: 'topbar topbar topbar' 'nav sidebar main';
-    grid-template-columns: 3.75rem var(--left-col, 272px) minmax(0, 1fr);
+    grid-template-columns: 3.75rem var(--left-col, 300px) minmax(0, 1fr);
   }
 
   /* KAY-165: only collapse and expand animate; a drag sets the property directly and must not lag. */
@@ -1298,7 +1334,7 @@ import { watchViewport } from './lib/viewport'
      a column, not something that stacks. */
   .shell.railed {
     grid-template-areas: 'topbar topbar topbar' 'nav sidebar main' 'nav sidebar rail';
-    grid-template-columns: 3.75rem var(--left-col, 272px) minmax(0, 1fr);
+    grid-template-columns: 3.75rem var(--left-col, 300px) minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr) auto;
   }
 
@@ -1322,12 +1358,12 @@ import { watchViewport } from './lib/viewport'
     }
 
     .shell:has(> .list-panel) {
-      grid-template-columns: 7rem var(--left-col, 272px) minmax(0, 1fr);
+      grid-template-columns: 7rem var(--left-col, 300px) minmax(0, 1fr);
     }
 
     .shell.railed {
       grid-template-areas: 'topbar topbar topbar topbar' 'nav sidebar main rail';
-      grid-template-columns: 7rem var(--left-col, 272px) minmax(0, 1fr) var(--right-col, 300px);
+      grid-template-columns: 7rem var(--left-col, 300px) minmax(0, 1fr) var(--right-col, 300px);
       grid-template-rows: auto minmax(0, 1fr);
     }
 
@@ -1608,5 +1644,63 @@ import { watchViewport } from './lib/viewport'
     .mode-bar {
       padding: 0.5rem 1rem 0;
     }
+  }
+
+  /*
+    KAY-197: the desktop layout (expanded, signed in), measured from Obsidian 1.16.2 in NOTE-62: no
+    topbar and no nav column. The left sidebar runs the full height (its own top row and footer
+    sit inside it), the note column has a tab bar and view header, the right sidebar is `.right-rail`.
+    Placed after the media blocks above so it wins by order as well as by the extra class.
+  */
+  .shell.desktop,
+  .shell.desktop:has(> .list-panel) {
+    grid-template-areas: 'sidebar main';
+    grid-template-columns: var(--left-col, var(--sidebar-width)) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .shell.desktop.railed {
+    grid-template-areas: 'sidebar main rail';
+    grid-template-columns: var(--left-col, var(--sidebar-width)) minmax(0, 1fr) var(--right-col, var(--sidebar-width));
+  }
+
+  .shell.desktop > .list-panel {
+    background: var(--surface-container);
+    border-right: 1px solid var(--outline-variant);
+  }
+
+  .shell.desktop > .list-panel > :global(.sidebar) {
+    border-right: 0;
+  }
+
+  .shell.desktop > main {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--surface);
+  }
+
+  .shell.desktop .main-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .shell.desktop .note-screen {
+    flex: 1;
+    height: auto;
+  }
+
+  .shell.desktop.railed > :global(.right-rail) {
+    max-height: none;
+    border-top: 0;
+    border-left: 1px solid var(--outline-variant);
+  }
+
+  /* Outside the desktop layout the wrapper is not a box: `main` keeps its one scrolling child. */
+  .main-body {
+    display: contents;
   }
 </style>
