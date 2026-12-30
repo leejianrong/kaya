@@ -354,7 +354,7 @@ describe('the pandan nav link (KAN-1157)', () => {
   const realPathname = window.location.pathname
 
   function stubFetch(meta: () => Response | Promise<Response>): void {
-    window.history.pushState({}, '', '/settings')
+    window.history.pushState({}, '', '/settings/about')
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url === '/api/v1/meta') {

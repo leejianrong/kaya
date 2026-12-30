@@ -171,7 +171,8 @@ test('rename a note: the title changes, the filename stays, via F2 and Enter', a
     await field.press('Enter')
 
     await expect(noteRow(page, note.ref)).toContainText(renamed)
-    await expect(noteRow(page, note.ref)).toContainText('rename-me-1.md')
+    // The filename is no longer a second line: it is the tooltip once it differs from the title's slug.
+    await expect(noteRow(page, note.ref)).toHaveAttribute('title', /rename-me-1\.md$/)
     await expect(noteRow(page, note.ref)).toBeFocused()
 
     // Escape cancels.
@@ -341,5 +342,38 @@ test('search keeps the flat list, and its rows still have the note menu', async 
     await expect(page.getByTestId('new-folder-button')).toBeDisabled()
   } finally {
     await apiDeleteNote(request, note.ref)
+  }
+})
+
+test('the tree is one tab stop with arrow-key movement (KAY-187)', async ({ authedPage: page, request }) => {
+  const root = `${runId()}-keys`
+  const [first, second] = await seed(request, root, 2, 'keys')
+  try {
+    await page.goto('/')
+    await expect(noteRow(page, first.ref)).toBeVisible()
+
+    // Exactly one row is in the tab order.
+    await expect(page.locator('[data-row][tabindex="0"]')).toHaveCount(1)
+
+    const srcFolder = folderRow(page, `${root}/src`)
+    await srcFolder.focus()
+    await page.keyboard.press('ArrowLeft')
+    await expect(srcFolder).toHaveAttribute('aria-expanded', 'false')
+    await expect(noteRow(page, first.ref)).toHaveCount(0)
+    await page.keyboard.press('ArrowRight')
+    await expect(srcFolder).toHaveAttribute('aria-expanded', 'true')
+    await page.keyboard.press('ArrowRight')
+    await expect(noteRow(page, first.ref)).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await expect(noteRow(page, second.ref)).toBeFocused()
+    await page.keyboard.press('ArrowLeft')
+    await expect(srcFolder).toBeFocused()
+
+    // Tab leaves the tree rather than visiting every row.
+    await page.keyboard.press('Tab')
+    await expect(page.locator('[data-row]:focus')).toHaveCount(0)
+  } finally {
+    await apiDeleteNote(request, first.ref)
+    await apiDeleteNote(request, second.ref)
   }
 })
