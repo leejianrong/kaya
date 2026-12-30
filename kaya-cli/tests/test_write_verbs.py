@@ -386,3 +386,16 @@ def test_a_write_makes_exactly_one_request(answering) -> None:
     assert seen[0] is writes[0]
     assert all(r.url.path.endswith("/format-check") for r in seen[1:])
     assert len(seen) <= 2
+
+
+def test_tree_lists_one_level_of_the_folder_tree(capsys, answering) -> None:
+    seen = answering(200, {"notes": [{**GROCERIES, "path": "home/a/b.md"}, GROCERIES]})
+
+    assert main(["note", "tree", "home", "--personal", "--json"]) == 0
+    assert (seen[0].method, seen[0].url.path) == ("GET", "/api/v1/notes")
+    assert seen[0].url.params["workspace_id"] == "personal"
+    rows = json.loads(capsys.readouterr().out)["entries"]
+    assert [(r["path"], r["kind"]) for r in rows] == [
+        ("home/a", "folder"),
+        ("home/groceries.md", "note"),
+    ]

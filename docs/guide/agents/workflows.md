@@ -103,6 +103,8 @@ asked for.
 | Follow a wikilink to a card | *(no tool)* | `kaya links` |
 | Check what links back | `get_backlinks` | `kaya backlinks` |
 | Write a note | `create_note` | `kaya note create` |
+| See a folder | `list_tree` | `kaya note tree` |
+| File, trash or restore | `move_note`, `delete_note`, `restore_note` | `kaya note move/delete/restore` |
 
 Next: back to the [tool reference](mcp-tools.md), or
 [`mcp/README.md`](https://github.com/leejianrong/kaya/blob/main/mcp/README.md) for the full picture

@@ -140,6 +140,7 @@ uses, so an exported note reads the same as it did in kaya.
 kaya note list                            # everything, newest first
 kaya note list --q "cursor pagination"     # search
 kaya note get NOTE-12                     # one note, complete unless truncated
+kaya note tree projects                   # one folder level: subfolders with counts, then notes
 kaya links NOTE-12                        # what it points at
 kaya backlinks NOTE-12                    # what points at it
 kaya export-all ./vault                   # everything, as files

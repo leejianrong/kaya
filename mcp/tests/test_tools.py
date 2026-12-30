@@ -267,3 +267,57 @@ def test_base_url_and_token_reach_the_request(answering) -> None:
     call("list_notes")
     assert str(seen[0].url).startswith(BASE_URL)
     assert seen[0].headers["authorization"] == f"Bearer {TOKEN}"
+
+
+# ------------------------------------------------------------ tree, move, trash (KAY-219)
+
+
+def test_list_tree_returns_one_folder_level(answering) -> None:
+    answering(200, NOTES)
+    result = call("list_tree", path="home")
+    assert result.is_error is False
+    assert [(e["path"], e["kind"]) for e in result.structured_content["entries"]] == [
+        ("home/groceries.md", "note")
+    ]
+
+
+def test_list_tree_forwards_the_container(answering) -> None:
+    seen = answering(200, {"notes": []})
+    call("list_tree", workspace=4)
+    assert seen[0].url.params["workspace_id"] == "4"
+
+
+def test_move_note_patches_only_the_path(answering) -> None:
+    seen = answering(200, GROCERIES)
+    result = call("move_note", ref="NOTE-12", path="archive/g.md")
+    assert result.is_error is False
+    assert (seen[0].method, seen[0].url.path) == ("PATCH", "/api/v1/notes/NOTE-12")
+    assert json.loads(seen[0].content) == {"path": "archive/g.md"}
+
+
+def test_delete_note_trashes_and_says_so(answering) -> None:
+    seen = answering(204, {})
+    result = call("delete_note", ref="NOTE-12")
+    assert (seen[0].method, seen[0].url.path) == ("DELETE", "/api/v1/notes/NOTE-12")
+    assert result.structured_content["ref"] == "NOTE-12"
+    assert result.structured_content["deleted"] is True
+
+
+def test_restore_note_posts_to_restore(answering) -> None:
+    seen = answering(200, GROCERIES)
+    result = call("restore_note", ref="NOTE-12")
+    assert result.is_error is False
+    assert (seen[0].method, seen[0].url.path) == ("POST", "/api/v1/notes/NOTE-12/restore")
+
+
+def test_a_missing_note_is_a_structured_not_found_on_delete(answering) -> None:
+    answering(404, {"error": {"code": "note_not_found", "message": "no such note"}})
+    assert "note_not_found" in call_error("delete_note", ref="NOTE-99")
+
+
+def test_there_is_no_purge_tool_and_deletion_is_annotated_destructive() -> None:
+    tools_ = {t.name: t for t in anyio.run(server.list_tools)}
+    assert not {name for name in tools_ if "purge" in name}
+    assert tools_["delete_note"].annotations.destructive_hint is True
+    assert tools_["list_tree"].annotations.read_only_hint is True
+    assert tools_["restore_note"].annotations.destructive_hint is False

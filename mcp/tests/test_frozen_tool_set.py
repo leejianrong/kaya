@@ -62,6 +62,10 @@ FROZEN_TOOLS: tuple[str, ...] = (
     "search_notes",
     "get_backlinks",
     "list_workspaces",
+    "list_tree",
+    "move_note",
+    "delete_note",
+    "restore_note",
 )
 """ADR 0006 §2's tool set, written out here as a literal.
 
@@ -71,7 +75,7 @@ TOOL_NAMES` survives any edit. The two copies are the whole mechanism: changing 
 changing both, having read the message below.
 """
 
-FROZEN_TOOL_COUNT = 7
+FROZEN_TOOL_COUNT = 11
 """How many, as its own literal.
 
 Not `len(FROZEN_TOOLS)`, for the same reason `FROZEN_TOOLS` is not `TOOL_NAMES`. A rename and an
@@ -81,7 +85,7 @@ ways, not as one derived number that can only ever agree with what it was derive
 """
 
 WHY_THE_SET_IS_PINNED = (
-    "ADR 0006 §2 freezes kaya's MCP surface (six tools, plus `list_workspaces` by ADR 0019), "
+    "ADR 0006 §2 freezes kaya's MCP surface (six tools, plus ADR 0019's additions), "
     "and this pin is what makes the freeze a failing build rather than a good intention. "
     "Pandan reached 49 tools by accretion, each one a two-line decorator nobody reviewed as an "
     "architectural change, and 49 schemas cost 8,775 resident tokens on a surface that had "
