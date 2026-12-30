@@ -44,6 +44,8 @@ const mounted: unknown[] = []
 const realFetch = globalThis.fetch
 
 beforeEach(() => {
+  // Wide enough that Split has room beside the list and the pane (KAY-179); jsdom's default is 1024.
+  vi.stubGlobal('innerWidth', 1600)
   host = document.createElement('div')
   document.body.append(host)
   auth.setToken(FAKE_TOKEN)
@@ -65,6 +67,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.unstubAllGlobals()
   localStorage.clear()
   for (const instance of mounted.splice(0)) {
     unmount(instance as never)

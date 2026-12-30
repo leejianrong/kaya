@@ -4,8 +4,9 @@
  * a tab bar and a view header over the note, a right sidebar, and a small floating status bar. That
  * version has no ribbon, so there is none here either.
  *
- * Only the expanded class gets this chrome. Compact and medium keep the topbar and nav column
- * (KAY-209 owns the phone).
+ * Only the expanded class gets this chrome. Medium keeps the topbar and nav rail; compact has the
+ * phone bar and drawer (KAY-209, `lib/drawer.ts`). Tokens is a Settings page, so it gets the same
+ * frame as its siblings (KAY-188).
  */
 
 import type { Route } from "./router";
@@ -18,10 +19,7 @@ export function desktopChrome(
   authed: boolean,
 ): boolean {
   return (
-    authed &&
-    windowClass === "expanded" &&
-    route.name !== "tokens" &&
-    route.name !== "device"
+    authed && windowClass === "expanded" && route.name !== "device"
   );
 }
 

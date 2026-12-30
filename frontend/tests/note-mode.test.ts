@@ -12,6 +12,8 @@ import {
   availableModes,
   defaultMode,
   modeAvailable,
+  noteColumnWidth,
+  SPLIT_MIN_NOTE_PX,
   modeStorageKey,
   readStoredMode,
   resolveMode,
@@ -130,5 +132,26 @@ describe('storage', () => {
   it('survives there being no storage at all', () => {
     expect(readStoredMode('compact', null)).toBeNull()
     expect(() => writeStoredMode('compact', 'edit', null)).not.toThrow()
+  })
+})
+
+describe('Split needs room in the note column (KAY-179)', () => {
+  it('computes the column from what the list and a beside-pane take', () => {
+    expect(noteColumnWidth(1024, 272, 300)).toBe(452)
+    expect(noteColumnWidth(1440, 300, 0)).toBe(1140)
+  })
+
+  it('hides Split below the minimum and shows it at the minimum', () => {
+    expect(modeAvailable('split', 'expanded', SPLIT_MIN_NOTE_PX - 1)).toBe(false)
+    expect(modeAvailable('split', 'expanded', SPLIT_MIN_NOTE_PX)).toBe(true)
+    expect(availableModes('expanded', 452)).toEqual(['read', 'edit'])
+    expect(availableModes('expanded', 900)).toEqual(['read', 'edit', 'split'])
+  })
+
+  it('never takes Read or Edit away, and an unknown width leaves the class rule alone', () => {
+    expect(modeAvailable('read', 'expanded', 100)).toBe(true)
+    expect(modeAvailable('edit', 'expanded', 100)).toBe(true)
+    expect(modeAvailable('split', 'expanded')).toBe(true)
+    expect(modeAvailable('split', 'medium', 2000)).toBe(false)
   })
 })
