@@ -234,6 +234,55 @@ def test_delete_takes_no_confirmation_flag(capsys, answering) -> None:
     assert "--yes" in capsys.readouterr().err
 
 
+# ------------------------------------------------------------------------ trash (KAY-139)
+
+
+def test_trash_lists_trashed_notes_with_when_and_the_cursor(capsys, answering) -> None:
+    seen = answering(
+        200,
+        {
+            "notes": [{**GROCERIES, "deleted_at": "2026-12-25T07:00:00+00:00"}],
+            "next_cursor": "abc",
+        },
+    )
+
+    assert main(["note", "trash", "--limit", "1", "--cursor", "prev", "--format", "json"]) == 0
+    assert (seen[0].method, seen[0].url.path) == ("GET", "/api/v1/notes/trash")
+    assert dict(seen[0].url.params) == {"cursor": "prev", "limit": "1"}
+    out = json.loads(capsys.readouterr().out)
+    assert out["next_cursor"] == "abc"
+    assert out["notes"][0]["deleted_at"] == "2026-12-25T07:00:00+00:00"
+
+
+def test_restore_posts_and_prints_the_note(capsys, answering) -> None:
+    seen = answering(200, GROCERIES)
+
+    assert main(["note", "restore", "NOTE-12"]) == 0
+    assert (seen[0].method, seen[0].url.path) == ("POST", "/api/v1/notes/NOTE-12/restore")
+    assert "NOTE-12" in capsys.readouterr().out
+
+
+def test_purge_deletes_the_purge_route_and_says_so(capsys, answering) -> None:
+    seen = answering(204, {})
+
+    assert main(["note", "purge", "NOTE-12", "--json"]) == 0
+    assert (seen[0].method, seen[0].url.path) == ("DELETE", "/api/v1/notes/NOTE-12/purge")
+    assert json.loads(capsys.readouterr().out) == {"ref": "NOTE-12", "purged": True}
+
+
+def test_purge_of_a_live_note_is_exit_six(capsys, answering) -> None:
+    """`409 note_not_in_trash` takes the existing 409 exit, with no new code in `failures.py`."""
+    answering(409, {"error": {"code": "note_not_in_trash", "message": "not trashed"}})
+
+    assert main(["note", "purge", "NOTE-12"]) == 6
+
+
+def test_purge_and_restore_take_no_confirmation_flag(answering) -> None:
+    answering(204, {})
+
+    assert main(["note", "purge", "NOTE-12", "--yes"]) == 2
+
+
 # ------------------------------------------------------------- the ref, on every verb
 
 

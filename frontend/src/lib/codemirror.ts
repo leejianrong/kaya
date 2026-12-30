@@ -315,9 +315,10 @@ async function completeWikilink(context: CompletionContext): Promise<CompletionR
   if (trigger === null) {
     return null
   }
-  const found = await listNotes({ q: trigger.query === '' ? undefined : trigger.query }).catch(
-    () => [],
-  )
+  const found = await listNotes({
+    q: trigger.query === '' ? undefined : trigger.query,
+    firstPageOnly: true,
+  }).catch(() => [])
   if (context.aborted) {
     return null
   }

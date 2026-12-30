@@ -179,7 +179,7 @@ def test_a_term_matching_nothing_is_an_empty_list_rather_than_an_error(client: A
 
     response = search(client, "nonexistentterm")
     assert response.status_code == 200
-    assert response.json() == {"notes": []}
+    assert response.json() == {"notes": [], "next_cursor": None}
 
 
 # --- another user's matching note never appears ---------------------------------------------------
@@ -396,7 +396,7 @@ def test_a_stopword_only_search_matches_nothing_and_is_not_an_error(client: Any)
 
     response = search(client, "the")
     assert response.status_code == 200, response.text
-    assert response.json() == {"notes": []}
+    assert response.json() == {"notes": [], "next_cursor": None}
 
 
 def test_punctuation_only_is_a_search_that_matches_nothing(client: Any) -> None:
@@ -407,7 +407,7 @@ def test_punctuation_only_is_a_search_that_matches_nothing(client: Any) -> None:
     for hostile in ("&|!()", "|", "!", "(", ")", ":*", "<->"):
         response = search(client, hostile)
         assert response.status_code == 200, f"{hostile!r}: {response.text}"
-        assert response.json() == {"notes": []}, hostile
+        assert response.json() == {"notes": [], "next_cursor": None}, hostile
 
 
 def test_an_unbalanced_operator_is_tolerated(client: Any) -> None:
@@ -426,7 +426,7 @@ def test_a_very_long_term_is_answered_rather_than_refused(client: Any) -> None:
 
     response = search(client, "x" * 5000)
     assert response.status_code == 200, response.text
-    assert response.json() == {"notes": []}
+    assert response.json() == {"notes": [], "next_cursor": None}
 
 
 def test_a_quoted_phrase_is_a_phrase(client: Any) -> None:
@@ -462,7 +462,9 @@ def test_like_metacharacters_are_inert(client: Any) -> None:
     for wildcard in ("%", "_", "%%", "_%_"):
         response = search(client, wildcard)
         assert response.status_code == 200, f"{wildcard!r}: {response.text}"
-        assert response.json() == {"notes": []}, f"{wildcard!r} behaved like a wildcard"
+        assert response.json() == {"notes": [], "next_cursor": None}, (
+            f"{wildcard!r} behaved like a wildcard"
+        )
 
     # A term that happens to contain them still searches for the words around them.
     assert titles(search(client, "coverage")) == ["a_b coverage at 50%"]
@@ -492,7 +494,7 @@ def test_a_search_response_carries_exactly_the_note_payload_keys(client: Any) ->
 
     payload = search(client, "runbook").json()
 
-    assert list(payload) == ["notes"]
+    assert list(payload) == ["notes", "next_cursor"]
     assert [list(note) for note in payload["notes"]] == [NOTE_PAYLOAD_KEYS]
     assert "search_vector" not in search(client, "runbook").text
     assert ":1A" not in search(client, "runbook").text, "a lexeme string reached the wire"

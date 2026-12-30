@@ -131,6 +131,7 @@ def resolve_note(
     principal: Principal,
     raw: str,
     require: Access = Access.READ,
+    include_trashed: bool = False,
 ) -> Note:
     """A caller's string → the note it may use at level ``require``, or the same refusal for either
     spelling.
@@ -155,6 +156,10 @@ def resolve_note(
         statement = note_addressed_as_id(ref.number)
 
     found = session.scalars(statement).one_or_none()
+    if found is not None and found.deleted_at is not None and not include_trashed:
+        # KAY-139: a trashed note is a `404` on every route but the trash ones, byte-identical to a
+        # note that never existed (`authorize_note(…, None)`), whichever way it was addressed.
+        found = None
 
     role: str | None = None
     if found is not None and found.workspace_id is not None:
@@ -163,7 +168,7 @@ def resolve_note(
     return authorize_note(principal, found, require, role)
 
 
-def note_from_ref_requiring(require: Access):
+def note_from_ref_requiring(require: Access, include_trashed: bool = False):
     """A dependency that resolves ``{ref}`` and demands ``require`` on it. One per access level, so
     a route states what it needs in its signature and cannot forget to check."""
 
@@ -178,7 +183,7 @@ def note_from_ref_requiring(require: Access):
         without a line of ref handling of their own. That is what "resolve centrally" buys, and it
         is why this takes a bare ``ref: str`` path parameter rather than anything route-specific.
         """
-        return resolve_note(session, principal, ref, require)
+        return resolve_note(session, principal, ref, require, include_trashed)
 
     return note_from_ref
 
@@ -188,3 +193,11 @@ NoteFromRef = Annotated[Note, Depends(note_from_ref_requiring(Access.READ))]
 
 WritableNoteFromRef = Annotated[Note, Depends(note_from_ref_requiring(Access.WRITE))]
 """A note the caller may **change**: edit, move, format-write, delete, attach to."""
+
+
+AnyStateWritableNoteFromRef = Annotated[
+    Note, Depends(note_from_ref_requiring(Access.WRITE, include_trashed=True))
+]
+"""KAY-139: a note the caller may change **whether or not it is in the trash**: the restore and
+purge routes only, which then check ``deleted_at`` themselves to tell `409 note_not_in_trash` from a
+`404`. Every other route stays on the two aliases above, which never see a trashed note."""

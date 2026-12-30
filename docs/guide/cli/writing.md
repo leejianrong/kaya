@@ -171,10 +171,22 @@ deleted  true
 help: kaya note edit <ref> --body-file <path>
 ```
 
-The ref is never reused, so a later `note get NOTE-12` is a `404` forever. **There is no `--yes`
-and nothing here ever prompts** — every verb in this CLI answers structurally rather than asking a
-question, which is what lets a script run `note delete` in a pipeline with no confirmation to
-suppress.
+`note delete` moves the note to the **trash**. It vanishes from lists, search, links and the graph
+(a `note get NOTE-12` is a `404`), but keeps its ref and history. The ref is never reused. **There is
+no `--yes` and nothing here ever prompts** — every verb in this CLI answers structurally rather than
+asking a question, which is what lets a script run `note delete` in a pipeline with no confirmation
+to suppress. The undo is a verb, not a prompt:
+
+```console
+$ kaya note trash                 # what is in the trash, newest-trashed first
+NOTE-12  Groceries  home/groceries.md  2026-12-25T07:00:00+00:00
+$ kaya note restore NOTE-12       # back as it was: same ref, body, links and history
+$ kaya note purge NOTE-12         # permanent; refused (exit 6) unless the note is in the trash
+```
+
+`note trash` pages like `note list` (`--limit`, `--cursor`). Nothing empties the trash on a timer.
+Links to a trashed note show as unresolved until it is restored. A trashed note still holds its
+ref, so importing a file that claims that ref fails until it is purged.
 
 ## Export and import
 

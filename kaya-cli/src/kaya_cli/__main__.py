@@ -85,6 +85,8 @@ from kaya_cli.parsing import (
     BODY_FILE_FLAG,
     BODY_FLAG,
     CHECK_FLAG,
+    CURSOR_FLAG,
+    LIMIT_FLAG,
     NO_TEXT_LIMIT,
     OUT_FLAG,
     PATH_FLAG,
@@ -113,7 +115,8 @@ typed a command — the worst way for a product description to be inconsistent."
 EPILOGUE = (
     "Bare `kaya` prints this build, where it is installed, and your five most recently updated\n"
     "notes. Notes: `note list`, `note get <ref>`, `note create <title>`, `note edit <ref>`,\n"
-    "`note move <ref> <path>`, `note format <ref> [--check]`, `note delete <ref>`. Links:\n"
+    "`note move <ref> <path>`, `note format <ref> [--check]`, `note delete <ref>` (to the trash),\n"
+    "`note trash`, `note restore <ref>`, `note purge <ref>`. Links:\n"
     "`links <ref>` for what a note points at, `backlinks <ref>` for what points at it.\n"
     "Export/import (R12): `note export <ref>`,\n"
     "`note import <file>`, `export-all <dir>`, `import-all <dir>`. Configuration:\n"
@@ -266,7 +269,7 @@ def _add_note_verbs(note_commands, flags: argparse.ArgumentParser) -> None:
     listing = note_commands.add_parser(
         verbs.LIST,
         parents=[flags],
-        help="list the notes you own, newest first, or search them with --q",
+        help="list the notes you own, newest first (paged), or search them with --q",
         description="List the notes you own, newest first. --q searches title and body.",
     )
     listing.add_argument(
@@ -277,6 +280,19 @@ def _add_note_verbs(note_commands, flags: argparse.ArgumentParser) -> None:
             "search title and body, ranked by relevance (KAN-558); omit to list every note. "
             "A present but blank term is refused (400)"
         ),
+    )
+    listing.add_argument(
+        LIMIT_FLAG,
+        type=context.positive_limit,
+        default=None,
+        metavar="N",
+        help="page size, 1-200 (the API's default is 50) (KAY-140)",
+    )
+    listing.add_argument(
+        CURSOR_FLAG,
+        default=None,
+        metavar="CURSOR",
+        help="continue after the `next_cursor` a previous page printed; pass the same --q",
     )
 
     get = note_commands.add_parser(
@@ -394,10 +410,42 @@ def _add_note_verbs(note_commands, flags: argparse.ArgumentParser) -> None:
     delete = note_commands.add_parser(
         verbs.DELETE,
         parents=[flags],
-        help="delete a note",
-        description="Delete a note. The ref is never reused, so a later read is a 404 forever.",
+        help="move a note to the trash (undo with `note restore`)",
+        description=(
+            "Move a note to the trash (KAY-139). It disappears from lists, search, links and "
+            "graph but keeps its ref and history; `note restore <ref>` brings it back and "
+            "`note purge <ref>` deletes it for good. The ref is never reused."
+        ),
     )
     delete.add_argument("ref", help=REF_HELP)
+
+    trash = note_commands.add_parser(
+        verbs.TRASH,
+        parents=[flags],
+        help="list trashed notes, newest-trashed first",
+        description="List trashed notes with when each was trashed. Paged like `note list`.",
+    )
+    trash.add_argument(LIMIT_FLAG, type=context.positive_limit, default=None, metavar="N")
+    trash.add_argument(CURSOR_FLAG, default=None, metavar="CURSOR")
+
+    restore = note_commands.add_parser(
+        verbs.RESTORE,
+        parents=[flags],
+        help="take a note out of the trash, as it was",
+        description="Restore a trashed note with its ref, links and history intact.",
+    )
+    restore.add_argument("ref", help=REF_HELP)
+
+    purge = note_commands.add_parser(
+        verbs.PURGE,
+        parents=[flags],
+        help="permanently delete a trashed note",
+        description=(
+            "Permanently delete a note that is in the trash. A note that is not trashed is "
+            "refused (exit 6). There is no undo and no --yes: name exactly one ref."
+        ),
+    )
+    purge.add_argument("ref", help=REF_HELP)
 
     export = note_commands.add_parser(
         verbs.EXPORT,

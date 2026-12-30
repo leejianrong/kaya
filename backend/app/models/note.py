@@ -102,6 +102,8 @@ class Note(Base):
         # because autogenerate compares indexes by name and an unnamed one here would read as a
         # missing index plus a stray one. `postgresql_using` has to match too, for the same reason.
         Index("ix_note_search_vector", "search_vector", postgresql_using="gin"),
+        # KAY-139: serves the trash list, the only query that wants the non-null rows.
+        Index("ix_note_deleted_at", "deleted_at", postgresql_where=text("deleted_at IS NOT NULL")),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -204,6 +206,13 @@ class Note(Base):
     than a comment they never read. `clock_timestamp()` is the escape hatch then — and it is a
     migration, since the default is `server_default`.
     """
+
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    """KAY-139: when the note was moved to the trash, or `NULL` if live. A trashed note keeps
+    its row, `ref`, versions and link edges, and is invisible to every read except the trash routes:
+    `notes_visible_to`, the ref resolver (unless a route opts in) and the link lookups all filter on
+    it. It never moves `updated_at` (the concurrency token) in either direction. A purge deletes the
+    row for real."""
 
     search_vector: Mapped[str] = mapped_column(
         TSVECTOR,

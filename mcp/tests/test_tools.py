@@ -52,6 +52,19 @@ def test_list_notes_returns_the_shaped_payload(answering) -> None:
     assert result.structured_content["summary"] == {"count": 2}
 
 
+def test_list_notes_pages_with_limit_and_cursor(answering) -> None:
+    seen = answering(200, {**NOTES, "next_cursor": "abc"})
+    result = call("list_notes", limit=1, cursor="prev")
+    assert dict(seen[0].url.params) == {"cursor": "prev", "limit": "1"}
+    assert result.structured_content["next_cursor"] == "abc"
+
+
+def test_search_notes_pages_with_limit_and_cursor(answering) -> None:
+    seen = answering(200, NOTES)
+    call("search_notes", q="reading", limit=2, cursor="prev")
+    assert dict(seen[0].url.params) == {"q": "reading", "cursor": "prev", "limit": "2"}
+
+
 def test_list_notes_honours_fields(answering) -> None:
     answering(200, NOTES)
     result = call("list_notes", fields=["ref", "title"])
