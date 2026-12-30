@@ -147,7 +147,23 @@ import type { EditorCommands } from '../lib/toolbar'
     }
   })
 
+  /** KAY-228: the live editor's `attach`, for this pane's own Attach button. */
+  let ownCommands: EditorCommands | null = null
+  /** Names of uploads still in flight, for the status line. */
+  let uploads: string[] = $state([])
+  let fileInput: HTMLInputElement | undefined = $state()
+
+  function pickFiles(): void {
+    const chosen = Array.from(fileInput?.files ?? [])
+    if (fileInput !== undefined) {
+      fileInput.value = ''
+    }
+    attachmentError = null
+    ownCommands?.attach(chosen)
+  }
+
   function publishCommands(commands: EditorCommands | null): void {
+    ownCommands = commands
     untrack(() => oncommands)?.(commands)
   }
 
@@ -685,6 +701,9 @@ import type { EditorCommands } from '../lib/toolbar'
       onAttachmentError: (message) => {
         attachmentError = message
       },
+      onUploadsChange: (names) => {
+        uploads = [...names]
+      },
       onFocusChange: publishFocus,
       onSave: onSaveKey,
       onChange: (document) => {
@@ -1057,6 +1076,26 @@ import type { EditorCommands } from '../lib/toolbar'
       <button type="button" onclick={() => void save()} disabled={saving || !dirty}>
         {saving ? 'Saving…' : 'Save'}
       </button>
+      <!-- KAY-228: the picker. A hidden file input behind a button: on a phone it opens the photo
+           library, camera or files sheet. `accept` is left open; the server decides what it takes. -->
+      <input
+        bind:this={fileInput}
+        type="file"
+        multiple
+        hidden
+        onchange={pickFiles}
+        data-testid="attach-input"
+      />
+      <button
+        type="button"
+        class="attach"
+        onclick={() => fileInput?.click()}
+        disabled={unavailable !== null}
+        aria-label="Attach a file or image"
+        data-testid="attach-button"
+      >
+        Attach
+      </button>
       <span class="hint">⌘/Ctrl-S</span>
       <span class="state" data-testid="save-state">
         <!-- `dirty` outranks `saved`, because you can type during a round trip: a save that
@@ -1125,6 +1164,14 @@ import type { EditorCommands } from '../lib/toolbar'
 
   {#if refusal}
     <p class="conflict" data-testid="save-error">{refusal}</p>
+  {/if}
+
+  {#if uploads.length > 0}
+    <!-- KAY-228: polite status for screen readers; a sibling of the container like every notice. -->
+    <p class="uploading" role="status" data-testid="upload-status">
+      <progress aria-label="Uploading"></progress>
+      Uploading {uploads.join(', ')}…
+    </p>
   {/if}
 
   {#if attachmentError}
@@ -1272,6 +1319,7 @@ import type { EditorCommands } from '../lib/toolbar'
   }
 
   /* Outlined button for the secondary and destructive actions. */
+  .attach,
   .delete,
   .delete-cancel {
     border: 1px solid var(--outline);
@@ -1288,6 +1336,20 @@ import type { EditorCommands } from '../lib/toolbar'
   .delete:hover:not(:disabled) {
     border-color: var(--error);
     color: var(--error);
+  }
+
+  .uploading {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin: 0;
+    color: var(--on-surface-variant);
+    font-size: var(--type-body-medium-size);
+  }
+
+  .uploading progress {
+    width: 6rem;
+    accent-color: var(--primary);
   }
 
   .conflict {

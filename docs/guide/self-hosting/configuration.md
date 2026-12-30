@@ -112,6 +112,12 @@ match the declared type; anything else (SVG and HTML included) is refused with `
 images are served inline, every other file downloads, and all are sent with `nosniff` and a sandbox
 CSP. Uploading needs write access to the note.
 
+In the editor, paste, drop or pick (Attach) a file. An image is inserted as a markdown image and
+any other file as a markdown link, both pointing at the note's `/attachments/<id>` path. Read mode
+shows images inline (click to enlarge) and files as a chip with name and size that downloads on
+click. Put `|320` at the end of an image's alt text for a width in pixels, and add a quoted title
+after its path for a caption. Deleting a note keeps its files until it is purged from the trash.
+
 ## Observability
 
 | Variable | Default | What it does |
