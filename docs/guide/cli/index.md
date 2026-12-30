@@ -75,6 +75,7 @@ Run `kaya --help` for the full list, or `kaya <group> --help` for one group's ow
 | --- | --- | --- |
 | Notes | `note list/get/create/edit/move/tree/outline/append/history/diff/restore-version/delete/trash/restore/purge/export/import` | [Reading](reading.md), [Writing](writing.md) |
 | Links | `links`, `backlinks` | [Reading](reading.md) |
+| Attachments | `attach`, `attachments`, `attachment-get`, `attachment-delete` | [Writing](writing.md#attachments) |
 | Corpus | `export-all`, `import-all` | [Writing](writing.md) |
 | Configuration | `config set/show/path` | [Configuration](configure.md) |
 | Sign-in | `auth login/logout/check` | [Configuration](configure.md#setting-a-token) |
