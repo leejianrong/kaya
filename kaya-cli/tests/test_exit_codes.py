@@ -19,6 +19,7 @@ from kaya_client import (
     KayaError,
     TransportError,
     UnknownFormat,
+    UpdateAvailable,
     UsageError,
 )
 
@@ -31,6 +32,7 @@ from kaya_cli.failures import (
     EXIT_OK,
     EXIT_RUNTIME,
     EXIT_UNAUTHENTICATED,
+    EXIT_UPDATE_AVAILABLE,
     EXIT_USAGE,
     exit_code_for,
 )
@@ -70,6 +72,11 @@ def test_conflict_is_six() -> None:
     assert EXIT_CONFLICT == 6
 
 
+def test_update_available_is_seven() -> None:
+    """`kaya update --check` behind. Added with `kaya update`; a script branches on it."""
+    assert EXIT_UPDATE_AVAILABLE == 7
+
+
 def test_the_seven_meanings_are_seven_distinct_numbers() -> None:
     """Two meanings sharing a number is the same bug as a renumber, arriving from the other side.
 
@@ -93,6 +100,7 @@ def test_the_seven_meanings_are_seven_distinct_numbers() -> None:
 # ---------------------------------------------------------- the named-code table
 
 SHIPPED_ROWS = {
+    "update_available": 7,
     "usage": 2,
     "unreachable": 1,
     "runtime": 1,
@@ -129,8 +137,8 @@ def test_no_row_maps_outside_the_published_range() -> None:
     so widening this literal is the second half of that and belongs in the same diff as the first.
     A row pointing at `7` is still red, because `7` names nothing.
     """
-    assert set(EXIT_FOR_CODE.values()) <= {0, 1, 2, 3, 4, 5, 6}
-    assert set(EXIT_FOR_STATUS.values()) <= {0, 1, 2, 3, 4, 5, 6}
+    assert set(EXIT_FOR_CODE.values()) <= {0, 1, 2, 3, 4, 5, 6, 7}
+    assert set(EXIT_FOR_STATUS.values()) <= {0, 1, 2, 3, 4, 5, 6, 7}
 
 
 def test_the_table_cannot_be_mutated_at_runtime() -> None:
@@ -155,6 +163,7 @@ def test_every_client_side_failure_class_has_a_row() -> None:
             TransportError,
             DeviceLoginDenied,
             DeviceLoginExpired,
+            UpdateAvailable,
         )
     }
 
@@ -300,6 +309,7 @@ def test_a_malformed_precondition_is_the_callers_error_not_a_runtime_failure() -
         (ApiError(422, {"error": {"code": "invalid_request", "message": "no"}}), 2),
         (DeviceLoginDenied("denied"), 1),
         (DeviceLoginExpired("expired"), 1),
+        (UpdateAvailable("behind"), 7),
     ],
 )
 def test_each_failure_class_reaches_its_number(failure: BaseException, expected: int) -> None:

@@ -174,7 +174,9 @@ name = "kaya-notes"
 # 0.41.0 — KAY-229: `attach`, `attachments`, `attachment-get`, `attachment-delete`. Needs
 # `kaya-client` 0.33.0.
 # 0.42.0 — KAY-233: `export-all` / `import-all` carry attachments. Needs `kaya-client` 0.34.0.
-version = "0.42.0"
+# 0.43.0 — KAY-E28: `kaya update [--check]` (exit 7 when behind), the cached "update available"
+# line under a bare `kaya`, release checksums. Needs `kaya-client` 0.35.0.
+version = "0.43.0"
 description = "kaya — the notes CLI"
 readme = "README.md"
 license = "Apache-2.0"

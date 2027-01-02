@@ -305,8 +305,8 @@ def test_the_two_dispatch_tables_are_disjoint() -> None:
 
 def test_the_published_verb_set_is_pinned() -> None:
     """SLICES §V2b step 6's list plus §V5 step 6's two plus R12's four (KAN-1060..1063) plus
-    R18's four (KAN-1198) plus R20's three (KAN-1743) plus KAY-175's ten, written out so that
-    adding a verb is a visible edit here.
+    R18's four (KAN-1198) plus R20's three (KAN-1743) plus KAY-175's ten plus `update`,
+    written out so that adding a verb is a visible edit here.
 
     The same discipline as `kaya-client`'s pin on ``CLI_FORMATS``: a verb reaching a shell is a
     published contract, and the way one arrives unnoticed is as a side effect of a refactor that
@@ -360,6 +360,7 @@ def test_the_published_verb_set_is_pinned() -> None:
         ("member-remove", None),
         ("member-leave", None),
         ("whoami", None),
+        ("update", None),
     }
 
 

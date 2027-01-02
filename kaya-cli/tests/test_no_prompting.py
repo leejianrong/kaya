@@ -172,4 +172,7 @@ def test_the_package_never_reads_stdin() -> None:
             without_prose = without_prose.replace(text, "")
 
         assert "stdin" not in without_prose, f"{path.name} reads stdin"
+        # The one allowed probe is OUTPUT-side: `__main__` asks whether stdout is a terminal before
+        # adding the cached "update available" line to a bare `kaya`. It never gates input.
+        without_prose = without_prose.replace("sys.stdout.isatty()", "")
         assert "isatty" not in without_prose, f"{path.name} branches on a tty"

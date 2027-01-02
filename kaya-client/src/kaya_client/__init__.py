@@ -146,6 +146,7 @@ from kaya_client.serialization import (
     serialize_error,
 )
 from kaya_client.truncation import DEFAULT_TEXT_LIMIT, hint, truncate
+from kaya_client.update import UpdateAvailable, self_update, update_notice
 
 try:
     __version__ = version("kaya-client")
@@ -189,6 +190,7 @@ __all__ = [
     "Shaped",
     "TransportError",
     "UnknownFormat",
+    "UpdateAvailable",
     "UsageError",
     "__version__",
     "api_url",
@@ -219,6 +221,8 @@ __all__ = [
     "truncate",
     "save_login",
     "unset_token",
+    "self_update",
+    "update_notice",
     "version_line",
     "write_settings",
 ]

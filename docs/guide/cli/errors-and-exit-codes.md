@@ -19,6 +19,7 @@ you can parse. Neither requires reading prose, and neither goes to stderr.
 | `4` | `EXIT_FORBIDDEN` | Forbidden (`403`) | Valid token, but you can't do that to this note or workspace |
 | `5` | `EXIT_NOT_FOUND` | Not found (`404`) | No such note, including a ref that matches nothing |
 | `6` | `EXIT_CONFLICT` | Conflict (`409`) | `--if-updated-at` was stale — the note changed under you |
+| `7` | `EXIT_UPDATE_AVAILABLE` | Update available | `kaya update --check` found a newer release; nothing failed |
 
 The split between `3`, `4`, `5` and `6` is the point. A script can tell "my token is bad" from
 "that note isn't mine" from "that ref doesn't exist" from "somebody else wrote to it first", and

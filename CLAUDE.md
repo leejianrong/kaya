@@ -221,6 +221,10 @@ These have tests; you will meet them as a failing build otherwise. Full accounts
   CLI's AST.
 - **A build states its own provenance or says it can't** (ADR 0007): `--version` is `kaya X.Y.Z (sha)`
   or `kaya X.Y.Z (source checkout, not a released build)`.
+- **`--version` stays offline; update checks are cached and TTY-only.** The "update available" line is
+  bare `kaya`, human format, stdout a terminal, at most one lookup a day (`kaya_client.update`), silent on
+  failure, off with `KAYA_NO_UPDATE_CHECK=1`, never in MCP. `kaya update` is CLI-only, verifies
+  `SHA256SUMS` and has no skip flag; exit `7` is `update --check` behind.
 - **Base images are pinned by digest, never by tag** (`scripts/check-image-pins.sh`).
 - **The API error shape is `{"error": {"code","message",…}}` everywhere**, Starlette's own 404/405
   included. The client mirrors it and owns the only CLI-local translation: exit codes in

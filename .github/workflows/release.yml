@@ -6,6 +6,9 @@ name: Release
 # WHAT THIS WORKFLOW STILL DOES NOT DO: it does not push a tag. A tag is a human decision, made
 # against a reviewed commit; everything below reacts to one.
 #
+# SHA256SUMS AND install.sh (KAY-E28). `publish` also attaches `SHA256SUMS` for the asset and the
+# `install.sh` script; `kaya update` and the script both refuse to install without a matching sum.
+#
 # TWO JOBS, AND THE SPLIT IS THE PERMISSION. `build` produces the artifact and proves it is
 # identifiable, under the read-only token at the bottom of this block. `publish` creates the
 # GitHub Release, and is the only thing in this repository holding `contents: write`. Keeping them
@@ -229,6 +232,18 @@ jobs:
       - name: Gate — the asset about to ship still reports a real commit sha
         run: scripts/check-release-artifact.sh dist/kaya-linux-x86_64 "$GITHUB_SHA"
 
+      # `kaya update` and `scripts/install.sh` verify the asset against this file and refuse to
+      # install without it, so it is part of the release, not an extra. Generated HERE, from the
+      # bytes that just passed the identity gate, and checked by a guard that fails the job (before
+      # anything is published) if the file is missing, malformed or disagrees with the asset.
+      # `install.sh` is attached too: it is the way to get from a release that predates
+      # `kaya update` to one that has it. Still no write token in play: this is only files in dist/.
+      - name: Write SHA256SUMS and stage the install script
+        run: |
+          (cd dist && sha256sum kaya-linux-x86_64 > SHA256SUMS)
+          cp scripts/install.sh dist/install.sh
+          scripts/check-release-checksums.sh dist
+
       # KAN-971. The release notes' "## What it does" section used to be a sentence hand-written
       # at KAN-545 for the original read-only V2a release ("kaya note list and kaya note get ...
       # Reads only"), and it stayed that sentence through V2b's full CRUD set, V5's links and
@@ -273,6 +288,17 @@ jobs:
           Or download `kaya-linux-x86_64` from the assets below, `chmod +x` it, and put it on your
           `PATH` as `kaya`.
 
+          ## Verify and update
+
+          `SHA256SUMS` is attached (`sha256sum -c SHA256SUMS` in the folder you downloaded into).
+          `kaya update` (0.43.0 and newer) downloads the latest release, verifies it against that
+          file and replaces the running binary; `kaya update --check` only reports. From an older
+          release, or to install fresh with the same verification:
+
+          ```bash
+          curl -fsSL https://raw.githubusercontent.com/leejianrong/kaya/main/scripts/install.sh | sh
+          ```
+
           ## Check you got what this page says
 
           EOF
@@ -310,6 +336,8 @@ jobs:
           # already downloaded. Both failures are the ones worth having.
           gh release create "$GITHUB_REF_NAME" \
             dist/kaya-linux-x86_64 \
+            dist/SHA256SUMS \
+            dist/install.sh \
             --title "kaya ${version}" \
             --notes-file "$notes" \
             --verify-tag

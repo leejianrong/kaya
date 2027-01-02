@@ -75,7 +75,16 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from kaya_client import BLOCK_GAP, Format, KayaError, overview, render, version_line
+from kaya_client import (
+    BLOCK_GAP,
+    Format,
+    KayaError,
+    build_sha,
+    overview,
+    render,
+    update_notice,
+    version_line,
+)
 from kaya_client import DESCRIPTION as PRODUCT
 
 from kaya_cli import __version__, context, verbs
@@ -123,7 +132,8 @@ EPILOGUE = (
     "`links <ref>` for what a note points at, `backlinks <ref>` for what points at it.\n"
     "Export/import (R12): `note export <ref>`,\n"
     "`note import <file>`, `export-all <dir>`, `import-all <dir>`. Configuration:\n"
-    "`config show`, `config set`, `config path`. Sign in (R20): `auth login` (device flow),\n"
+    "`config show`, `config set`, `config path`. Update: `update [--check]` replaces a release\n"
+    "binary after verifying its checksum. Sign in (R20): `auth login` (device flow),\n"
     "`auth logout`, `auth check`. Ambient session context (R18): `context install`\n"
     "wires a Claude Code SessionStart hook so an agent session starts with your recent notes;\n"
     "`context uninstall`, `context status`, `context print [--hook]`. `note list --q TERM`\n"
@@ -205,6 +215,20 @@ def _resolved(path: str) -> str:
         return path
 
 
+def update_notice_line() -> str | None:
+    """The one "update available" line a bare `kaya` may add under its banner (KAY-E28), or None.
+
+    Only for a person at a terminal (stdout is a TTY) on a stamped release build; the cached,
+    once-a-day, 2 s lookup, its opt-outs and its silence on failure are
+    `kaya_client.update_notice`'s.
+    Never reached for `--version`, `--format json|toon`, any verb but bare `kaya`, or MCP."""
+    return update_notice(
+        __version__,
+        interactive=sys.stdout.isatty(),
+        release_build=build_sha() is not None,
+    )
+
+
 def build_parser() -> StructuredParser:
     """The argument parser, verbs and all.
 
@@ -256,6 +280,7 @@ def build_parser() -> StructuredParser:
     _add_attachment_verbs(commands, flags)
     _add_corpus_export_import_verbs(commands, flags)
     _add_workspace_verbs(commands, flags)
+    _add_update_verb(commands, flags)
 
     return parser
 
@@ -719,6 +744,25 @@ WORKSPACE_ID_HELP = "the workspace's numeric id (it has no ref); see `workspaces
 USER_ID_HELP = "the member's account id (a uuid), as `members` prints it"
 
 
+def _add_update_verb(commands, flags: argparse.ArgumentParser) -> None:
+    """`update [--check]`: self-update of a release binary, CLI-only (see `verbs.UPDATE`)."""
+    update = commands.add_parser(
+        verbs.UPDATE,
+        parents=[flags],
+        help="replace this release binary with the latest release, after verifying its checksum",
+        description=(
+            "Download the latest release, verify it against the release's SHA256SUMS, and replace "
+            "this executable. Refused (exit 2) for a source checkout or uv tool install, on "
+            "anything but Linux x86_64, and for a release with no SHA256SUMS."
+        ),
+    )
+    update.add_argument(
+        "--check",
+        action="store_true",
+        help="only report current vs latest; exit 0 if current, 7 if a newer release exists",
+    )
+
+
 def _add_workspace_verbs(commands, flags: argparse.ArgumentParser) -> None:
     """KAY-175's workspace and member verbs: flat top-level words, see `verbs.WORKSPACES`."""
     commands.add_parser(
@@ -1174,6 +1218,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         # below instead of an empty block the separator would still be applied to.
         bare = args.command is None
         banner = (overview(PROG, __version__, executable_path()),) if bare else ()
+        if bare and fmt == Format.HUMAN and (line := update_notice_line()):
+            banner = (f"{banner[0]}\n{line}",)
 
         # Resolved from the payload, **after** the verb, and only when there is prose to cut. It
         # was eager here until KAN-551's review, and the bug that caused is worth writing down
