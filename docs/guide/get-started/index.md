@@ -44,6 +44,15 @@ are two ways to get one, and the next sections cover both.
     executable, which is per-platform by construction, and the pipeline claims only what one build
     can prove. On an older distribution, or on musl (Alpine), install with `uv` instead.
 
+    Or install and later update with one line that verifies the release's `SHA256SUMS`:
+
+    ```bash
+    curl -fsSL https://raw.githubusercontent.com/leejianrong/kaya/main/scripts/install.sh | sh
+    ```
+
+    From 0.43.0 on, `kaya update` replaces the binary in place and `kaya update --check` only
+    reports; see [Installing and updating](../cli/updating.md).
+
     !!! tip "`kaya` not found?"
 
         `~/.local/bin` has to be on your `PATH`. If it isn't:

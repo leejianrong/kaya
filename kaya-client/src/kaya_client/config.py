@@ -644,3 +644,10 @@ def open_client(
             return refresh_access_token(stale, api_url=origin, env=env, client=client)
 
     return KayaClient(api_url(env), bearer, client=client, refresher=refresher)
+
+
+def store_raw_setting(key: str, value: object, env: Mapping[str, str] | None = None) -> None:
+    """Merge one JSON value into the config file, for state kaya keeps for itself (the update-check
+    cache) rather than a setting a person chooses. The same read-modify-write as `write_settings`,
+    so every other key survives, and it raises on a malformed file before writing anything."""
+    _atomic_write(config_path(env), {**read_settings_file(env), key: value})

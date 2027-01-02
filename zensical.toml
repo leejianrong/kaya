@@ -72,6 +72,7 @@ nav = [
     "cli/writing.md",
     "cli/output-formats.md",
     "cli/errors-and-exit-codes.md",
+    "cli/updating.md",
   ] },
   { "Agents & MCP" = [
     "agents/index.md",

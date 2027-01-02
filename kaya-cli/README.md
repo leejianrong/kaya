@@ -16,6 +16,11 @@ chmod +x ~/.local/bin/kaya
 kaya --version
 ```
 
+Or run the verified one-liner, which also updates an existing install:
+`curl -fsSL https://raw.githubusercontent.com/leejianrong/kaya/main/scripts/install.sh | sh`.
+After 0.43.0, `kaya update` (and `kaya update --check`, exit `7` when behind) does it in place;
+see [Installing and updating](../docs/guide/cli/updating.md).
+
 **`kaya-linux-x86_64`, Linux x86_64, glibc 2.28 or newer.** The release asset is a PyInstaller
 `--onefile` executable, which is per-platform by construction; the pipeline does one build and
 claims only what that build can prove, so there is no macOS or Windows build. It is built inside a

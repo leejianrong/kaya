@@ -115,13 +115,14 @@ from kaya_client import (
     poll_once,
     request_device_code,
     save_login,
+    self_update,
     settings_payload,
     token_status_payload,
     unset_token,
     write_settings,
 )
 
-from kaya_cli import context
+from kaya_cli import __version__, context
 from kaya_cli.parsing import resolve_body
 
 NOTE = "note"
@@ -211,6 +212,11 @@ it that — `context` already owns that bare word, and `mcp/tests/test_cli_parit
 `__main__.py`'s subparsers on the word alone, refusing two verbs that share one (see `context.py`'s
 own module docstring, which hit the identical collision against `config show` and picked `print`
 for the same reason)."""
+
+UPDATE = "update"
+"""`kaya update [--check]`: replace this release binary with the latest one, after verifying its
+SHA-256 (`kaya_client.update`). A flat word and **CLI-only on purpose**: an MCP tool that rewrote
+the host's executable would be a remote-code-replacement surface, and MCP only narrows the CLI."""
 
 CONTEXT = "context"
 INSTALL = "install"
@@ -583,6 +589,11 @@ def _auth_status(_args: Namespace) -> Payload:
     return token_status_payload()
 
 
+def _update(args: Namespace) -> Payload:
+    """`kaya update`: one client call; refusals, download and checksum are the client's."""
+    return self_update(__version__, check=args.check)
+
+
 VERBS: Mapping[tuple[str | None, str | None], Verb] = {
     BARE: _overview,
     (NOTE, LIST): _note_list,
@@ -631,7 +642,8 @@ words exist: `tests/test_verbs.py` asserts that every parser word has a row and 
 parser word — plus ``BARE``, the one row with no word, named there rather than derived.
 """
 
-LOCAL_VERBS: Mapping[tuple[str, str], LocalVerb] = {
+LOCAL_VERBS: Mapping[tuple[str, str | None], LocalVerb] = {
+    (UPDATE, None): _update,
     (CONFIG, SET): _config_set,
     (CONFIG, SHOW): _config_show,
     (CONFIG, PATH): _config_path,

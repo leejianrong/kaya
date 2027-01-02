@@ -150,8 +150,14 @@ merge the ``attempted``/``stored`` pair the refusal carries, retry — is reacha
 nor `2`. It is keyed on the *status* rather than on ``note_conflict``, so a second `409` code
 arriving in the backend's vocabulary exits `6` without this package being told."""
 
+EXIT_UPDATE_AVAILABLE = 7
+"""`kaya update --check` found a newer release. Nothing failed and nothing was written: a script
+runs `kaya update --check` and branches on `$?`, the way it branches on `diff`. Keyed on the code
+``update_available`` rather than on a status, because no HTTP answer is behind it."""
+
 EXIT_FOR_CODE: Mapping[str, int] = MappingProxyType(
     {
+        "update_available": EXIT_UPDATE_AVAILABLE,
         "usage": EXIT_USAGE,
         "unreachable": EXIT_RUNTIME,
         "no_credential": EXIT_RUNTIME,

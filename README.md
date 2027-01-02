@@ -48,6 +48,25 @@ kaya auth login        # prints a link and a code, you approve it in the browser
 kaya                   # your five most recent notes
 ```
 
+The one-line install (and the way from a release older than 0.43.0 to one with `kaya update`)
+checks the release's `SHA256SUMS` before it installs anything:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/leejianrong/kaya/main/scripts/install.sh | sh
+```
+
+### Updating
+
+```bash
+kaya update          # download the latest release, verify its SHA-256, replace this binary
+kaya update --check  # only report; exit 0 if current, 7 if a newer release exists
+```
+
+`kaya update` never installs unverified bytes: a release without `SHA256SUMS` is refused. It
+only works on the release binary (a `uv tool` install upgrades with `uv tool upgrade kaya-cli`).
+A bare `kaya` in a terminal adds one `update available: X.Y.Z` line when you are behind, from a
+cached once-a-day check; set `KAYA_NO_UPDATE_CHECK=1` to silence it. `kaya --version` stays offline.
+
 The release binary is Linux x86_64 only (glibc 2.28 or newer). On anything else, use
 `uv tool install "git+https://github.com/leejianrong/kaya.git#subdirectory=kaya-cli"`. Run
 `kaya --version` to see which release and commit you have; the binary can trail `main`, so check
